@@ -63,6 +63,13 @@ namespace {
         cl::init(0)
     );
 
+    static cl::opt<std::string> RemovedOut(
+        "removed-out",
+        cl::desc("Write the randomly removed callback IDs to a file"),
+        cl::value_desc("file"),
+        cl::init("")
+    );
+
     // Read the remove file: one ID per line, empty lines are ignored.
     // Anything that is not a number stops opt with an error, so a broken file is never ignored.
     std::set<size_t> readRemoveIds(StringRef path) {
@@ -110,6 +117,10 @@ namespace {
 
             if (!randomMode && RandomSeed.getNumOccurrences() > 0) {
                 reportFatalUsageError("RemoveCallbacks: -seed requires -remove-fraction");
+            }
+
+            if (RemovedOut.getNumOccurrences() > 0 && (!randomMode || RemovedOut.empty())) {
+                reportFatalUsageError("RemoveCallbacks: -removed-out requires -remove-fraction and a file path");
             }
 
             std::vector<CallInst *> callbacks;
@@ -208,6 +219,18 @@ namespace {
                 // The callbacks return void and nothing uses them, so they can be erased directly.
                 callbacks[id]->eraseFromParent();
                 ++removed;
+            }
+
+            if (!RemovedOut.empty()) {
+                std::error_code error;
+                raw_fd_ostream output(RemovedOut.getValue(), error, sys::fs::OF_Text);
+                if (error) {
+                    reportFatalUsageError("RemoveCallbacks: cannot open " + Twine(RemovedOut.getValue()) + ": " + error.message());
+                }
+
+                for (size_t id : idsToRemove) {
+                    output << id << '\n';
+                }
             }
 
             errs() << "RemoveCallbacks: removed " << removed << " of " << callbacks.size() << " memory callbacks\n";
