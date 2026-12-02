@@ -22,6 +22,11 @@
 #include <string>
 #include <system_error>
 
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <random>  
+
 using namespace llvm;
 
 // namespace to avoid linkage clash with other plugins
@@ -42,6 +47,20 @@ namespace {
         cl::desc("Remove the memory callbacks whose IDs are listed in this file"),
         cl::value_desc("file"),
         cl::init("")
+    );
+
+    static cl::opt<double> RemoveFraction(
+        "remove-fraction",
+        cl::desc("Remove a random fraction of memory callbacks"),
+        cl::value_desc("0..1"),
+        cl::init(0.0)
+    );
+
+    static cl::opt<unsigned> RandomSeed(
+        "seed",
+        cl::desc("Seed for random callback removal (default: 0)"),
+        cl::value_desc("n"),
+        cl::init(0)
     );
 
     // Read the remove file: one ID per line, empty lines are ignored.
@@ -78,6 +97,21 @@ namespace {
         }
 
         PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
+            const bool randomMode = RemoveFraction.getNumOccurrences() > 0;
+            const double fraction = RemoveFraction.getValue();
+
+            if (randomMode && RemoveIds.getNumOccurrences() > 0) {
+                reportFatalUsageError("RemoveCallbacks: choose either -remove-ids or -remove-fraction");
+            }
+
+            if (randomMode && (!std::isfinite(fraction) || fraction < 0.0 || fraction > 1.0)) {
+                reportFatalUsageError("RemoveCallbacks: -remove-fraction must be between 0 and 1");
+            }
+
+            if (!randomMode && RandomSeed.getNumOccurrences() > 0) {
+                reportFatalUsageError("RemoveCallbacks: -seed requires -remove-fraction");
+            }
+
             std::vector<CallInst *> callbacks;
 
             for (Function &F : M) {
@@ -142,12 +176,30 @@ namespace {
 
             // Remove mode: only now, after the loops above are finished, we erase instructions.
             // Erasing while looping over a basic block would break the loop.
-            if (RemoveIds.empty()) {
+            if (!randomMode && RemoveIds.empty()) {
                 return PreservedAnalyses::all();
             }
 
+            std::vector<size_t> idsToRemove;
+
+            if (randomMode) {
+                idsToRemove.resize(callbacks.size());
+                std::iota(idsToRemove.begin(), idsToRemove.end(), size_t{0});
+
+                std::mt19937 generator(RandomSeed.getValue());
+                std::shuffle(idsToRemove.begin(), idsToRemove.end(), generator);
+
+                const size_t count = fraction == 1.0
+                    ? callbacks.size()
+                    : static_cast<size_t>(fraction * callbacks.size());
+                idsToRemove.resize(count);
+            } else {
+                const auto ids = readRemoveIds(RemoveIds.getValue());
+                idsToRemove.assign(ids.begin(), ids.end());
+            }
+
             size_t removed = 0;
-            for (size_t id : readRemoveIds(RemoveIds)) {
+            for (size_t id : idsToRemove) {
                 if (id >= callbacks.size()) {
                     errs() << "RemoveCallbacks: warning: ID " << id << " does not exist (this IR has "
                            << callbacks.size() << " memory callbacks), skipped\n";
