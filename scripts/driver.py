@@ -26,3 +26,45 @@ def list_callbacks(full_ll):
         )
         with list_file.open(newline="") as stream:
             return list(csv.DictReader(stream))
+
+@contextmanager
+def build(full_ll, remove_ids):
+    """Build one trial and keep its executable available while it runs."""
+    with TemporaryDirectory(prefix="cover-trial-") as directory:
+        workdir = Path(directory)
+        remove_file = workdir / "remove.ids"
+        reduced_ll = workdir / "trial.ll"
+        program = workdir / "trial.exe"
+
+        remove_file.write_text("".join(f"{id_}\n" for id_ in sorted(remove_ids)))
+        subprocess.run(
+            [*OPT, f"-remove-ids={remove_file}", "-S", full_ll, "-o", reduced_ll],
+            check=True,
+        )
+        subprocess.run(
+            [LINK_IR, reduced_ll, program],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        yield program
+
+
+def detected(program):
+    """Run two MPI ranks and check their combined output for a violation."""
+    command = ["mpiexec", "--oversubscribe", "-n", "2", program]
+    if os.geteuid() == 0:
+        command.insert(1, "--allow-run-as-root")
+
+    run = subprocess.run(
+        command,
+        cwd=program.parent,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=120,
+    )
+    if VIOLATION in run.stdout:
+        return True
+    if run.returncode != 0:
+        raise RuntimeError(f"MPI exited with status {run.returncode}\n{run.stdout}")
+    return False
