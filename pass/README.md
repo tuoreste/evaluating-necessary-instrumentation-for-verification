@@ -4,6 +4,7 @@ This LLVM module pass works on CoVer's memory-read and memory-write callbacks (`
 
 - **List mode** (`-list-out`): writes every callback with its ID to a CSV file. Does not change the IR.
 - **Remove mode** (`-remove-ids`): deletes the callbacks whose IDs are in a file and writes the reduced IR.
+- **Random removal** (`-remove-fraction`, `-seed`): shuffles the memory callback IDs and removes the requested share. Use `-removed-out` to save the selected IDs for replay.
 
 Function callbacks (`PPDCV_FunctionCallback`) are never touched.
 
@@ -98,26 +99,43 @@ Fields:
 
 Callback IDs are valid only for the exact `full.ll` from which the list was generated. Regenerating or changing the IR may change the IDs.
 
-## Remove-file format
+## Run in random removal mode
 
-Remove mode reads a text file containing one callback ID per line:
+After `make pass`, open `make shell` and run these commands from the project root.
 
-```text
-1
-4
-6
+```bash
+test_dir=$(mktemp -d)
+scripts/cover/cover_ir.sh \
+  tests/data-race-read/irecv-read-before-wait.buggy.c "$test_dir/read" full
+
+ir="$test_dir/read/full.ll"
+plugin=pass/build/RemoveCallbacks.so
+
+opt -load-pass-plugin="$plugin" -passes=removecallbacks \
+  -remove-fraction=0.5 -seed=42 \
+  -removed-out="$test_dir/removed.ids" \
+  -S "$ir" -o "$test_dir/reduced.ll"
 ```
 
-The file has no header. Each ID refers to the callback list generated from the same `full.ll`.
+The seed controls the shuffle. The fraction controls how many callbacks are
+removed. The count rounds down, so `0.5` removes 3 of the 7 memory callbacks in
+this example. The default seed is `0`.
 
-## Removed-file format
+`-removed-out` writes one ID per line. To replay the same removal, pass that
+file to `-remove-ids` using the exact same original `full.ll`.
 
-Future random-removal mode (#14) will write the IDs it removed, one per line:
-
-```text
-0
-3
-5
+```bash
+opt -load-pass-plugin="$plugin" -passes=removecallbacks \
+  -remove-ids="$test_dir/removed.ids" \
+  -S "$ir" -o "$test_dir/replayed.ll" &&
+cmp "$test_dir/reduced.ll" "$test_dir/replayed.ll"
 ```
 
-This makes a random experiment reproducible with the same `full.ll`.
+### Check (issue #14)
+
+- Running twice with seed `42` produced identical ID files and reduced IR.
+- At fraction `0.5`, seed `42` selected IDs `0, 2, 4` and seed `99` selected
+  `0, 2, 5` in this test.
+- Fraction `0` removed zero callbacks and wrote an empty ID file. Fraction `1`
+  removed all seven memory callbacks and wrote seven IDs.
+- Replaying the saved IDs produced identical reduced IR. `cmp` printed nothing.
