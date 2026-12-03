@@ -28,17 +28,24 @@ def list_callbacks(full_ll):
             return list(csv.DictReader(stream))
 
 @contextmanager
-def build(full_ll, remove_ids):
-    """Build one trial and keep its executable available while it runs."""
+def build(full_ll, remove_ids=(), *, fraction=None, seed=0, removed_out=None):
+    """Build a trial by callback ID or by seeded fraction."""
     with TemporaryDirectory(prefix="cover-trial-") as directory:
         workdir = Path(directory)
-        remove_file = workdir / "remove.ids"
         reduced_ll = workdir / "trial.ll"
         program = workdir / "trial.exe"
 
-        remove_file.write_text("".join(f"{id_}\n" for id_ in sorted(remove_ids)))
+        if fraction is None:
+            remove_file = workdir / "remove.ids"
+            remove_file.write_text("".join(f"{id_}\n" for id_ in sorted(remove_ids)))
+            options = [f"-remove-ids={remove_file}"]
+        else:
+            options = [f"-remove-fraction={fraction}", f"-seed={seed}"]
+            if removed_out is not None:
+                options.append(f"-removed-out={removed_out}")
+
         subprocess.run(
-            [*OPT, f"-remove-ids={remove_file}", "-S", full_ll, "-o", reduced_ll],
+            [*OPT, *options, "-S", full_ll, "-o", reduced_ll],
             check=True,
         )
         subprocess.run(
