@@ -1,0 +1,115 @@
+"""Minimize CoVer memory callbacks using the RemoveCallbacks pass."""
+
+import argparse
+import csv
+import os
+import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "pass/build/RemoveCallbacks.so"
+LINK_IR = ROOT / "scripts/cover/link_ir.sh"
+VIOLATION = "Contract violation detected"
+
+OPT = ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=removecallbacks"]
+
+
+def list_callbacks(full_ll):
+    """Read the pass's callback list in module order."""
+    with TemporaryDirectory(prefix="cover-list-") as directory:
+        list_file = Path(directory) / "callbacks.csv"
+        subprocess.run(
+            [*OPT, f"-list-out={list_file}", "-disable-output", full_ll],
+            check=True,
+        )
+        with list_file.open(newline="") as stream:
+            return list(csv.DictReader(stream))
+
+@contextmanager
+def build(full_ll, remove_ids):
+    """Build one trial and keep its executable available while it runs."""
+    with TemporaryDirectory(prefix="cover-trial-") as directory:
+        workdir = Path(directory)
+        remove_file = workdir / "remove.ids"
+        reduced_ll = workdir / "trial.ll"
+        program = workdir / "trial.exe"
+
+        remove_file.write_text("".join(f"{id_}\n" for id_ in sorted(remove_ids)))
+        subprocess.run(
+            [*OPT, f"-remove-ids={remove_file}", "-S", full_ll, "-o", reduced_ll],
+            check=True,
+        )
+        subprocess.run(
+            [LINK_IR, reduced_ll, program],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        yield program
+
+
+def detected(program):
+    """Run two MPI ranks and check their combined output for a violation."""
+    command = ["mpiexec", "--oversubscribe", "-n", "2", program]
+    if os.geteuid() == 0:
+        command.insert(1, "--allow-run-as-root")
+
+    run = subprocess.run(
+        command,
+        cwd=program.parent,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=120,
+    )
+    if VIOLATION in run.stdout:
+        return True
+    if run.returncode != 0:
+        raise RuntimeError(f"MPI exited with status {run.returncode}\n{run.stdout}")
+    return False
+
+def one_by_one(full_ll):
+    """Keep each removal that still lets CoVer report a violation."""
+    callbacks = list_callbacks(full_ll)
+    log_file = full_ll.with_name("driver_one_by_one.log")
+    removed = set()
+
+    with build(full_ll, removed) as program:
+        baseline_detected = detected(program)
+
+    entries = [f"Violation with full instrumentation: {baseline_detected}"]
+
+    if baseline_detected:
+        for callback in callbacks:
+            callback_id = int(callback["id"])
+            trial_removed = removed | {callback_id}
+
+            with build(full_ll, trial_removed) as program:
+                still_detected = detected(program)
+
+            if still_detected:
+                removed.add(callback_id)
+
+            decision = "not needed" if still_detected else "NEEDED"
+            entries.append(
+                f"ID {callback_id} {callback['kind']} {callback['function']} "
+                f"source line {callback['line']} static flag={callback['static_flag']} "
+                f"-> {decision}"
+            )
+
+        needed = len(callbacks) - len(removed)
+        entries.append(f"Result: {needed} of {len(callbacks)} memory callbacks needed.")
+    else:
+        entries.append("The baseline reported no violation. No removals were tested.")
+
+    report = "\n".join(entries)
+    log_file.write_text(report + "\n")
+    print(report)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("full_ll", type=Path, help="CoVer-instrumented LLVM IR")
+    args = parser.parse_args()
+    one_by_one(args.full_ll.resolve())
