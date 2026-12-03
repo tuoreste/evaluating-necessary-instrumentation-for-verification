@@ -114,9 +114,48 @@ def one_by_one(full_ll):
     log_file.write_text(report + "\n")
     print(report)
 
+def random_experiment(full_ll):
+    """Measure how often CoVer detects a violation at each removal fraction."""
+    csv_path = full_ll.with_name("random.csv")
+    seeds = range(20)
+
+    with TemporaryDirectory(prefix="cover-random-") as directory:
+        removed_out = Path(directory) / "removed.ids"
+
+        with csv_path.open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["fraction", "seed", "removed_ids", "detected"])
+
+            for step in range(10):
+                fraction = step / 10
+                hits = 0
+
+                for seed in seeds:
+                    with build(
+                        full_ll, fraction=fraction, seed=seed, removed_out=removed_out
+                    ) as program:
+                        was_detected = detected(program)
+
+                    removed_ids = " ".join(removed_out.read_text().split())
+                    writer.writerow([fraction, seed, removed_ids, was_detected])
+                    hits += was_detected
+
+                print(
+                    f"{fraction:.0%} removed: {hits}/{len(seeds)} detected "
+                    f"({hits / len(seeds):.0%})",
+                    flush=True,
+                )
+
+    print(f"Wrote {csv_path}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("full_ll", type=Path, help="CoVer-instrumented LLVM IR")
+    parser.add_argument("--mode", choices=("one-by-one", "random"), default="one-by-one")
     args = parser.parse_args()
-    one_by_one(args.full_ll.resolve())
+    full_ll = args.full_ll.resolve()
+
+    if args.mode == "random":
+        random_experiment(full_ll)
+    else:
+        one_by_one(full_ll)
