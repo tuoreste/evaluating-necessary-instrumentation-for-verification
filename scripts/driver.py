@@ -68,3 +68,48 @@ def detected(program):
     if run.returncode != 0:
         raise RuntimeError(f"MPI exited with status {run.returncode}\n{run.stdout}")
     return False
+
+def one_by_one(full_ll):
+    """Keep each removal that still lets CoVer report a violation."""
+    callbacks = list_callbacks(full_ll)
+    log_file = full_ll.with_name("driver_one_by_one.log")
+    removed = set()
+
+    with build(full_ll, removed) as program:
+        baseline_detected = detected(program)
+
+    entries = [f"Violation with full instrumentation: {baseline_detected}"]
+
+    if baseline_detected:
+        for callback in callbacks:
+            callback_id = int(callback["id"])
+            trial_removed = removed | {callback_id}
+
+            with build(full_ll, trial_removed) as program:
+                still_detected = detected(program)
+
+            if still_detected:
+                removed.add(callback_id)
+
+            decision = "not needed" if still_detected else "NEEDED"
+            entries.append(
+                f"ID {callback_id} {callback['kind']} {callback['function']} "
+                f"source line {callback['line']} static flag={callback['static_flag']} "
+                f"-> {decision}"
+            )
+
+        needed = len(callbacks) - len(removed)
+        entries.append(f"Result: {needed} of {len(callbacks)} memory callbacks needed.")
+    else:
+        entries.append("The baseline reported no violation. No removals were tested.")
+
+    report = "\n".join(entries)
+    log_file.write_text(report + "\n")
+    print(report)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("full_ll", type=Path, help="CoVer-instrumented LLVM IR")
+    args = parser.parse_args()
+    one_by_one(args.full_ll.resolve())

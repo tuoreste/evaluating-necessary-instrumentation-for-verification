@@ -1,0 +1,10 @@
+Violation with full instrumentation: True
+ID 0 W main source line 0 static flag=0 -> not needed
+ID 1 W main source line 0 static flag=0 -> not needed
+ID 2 W main source line 9 static flag=0 -> not needed
+ID 3 R main source line 12 static flag=0 -> not needed
+ID 4 W main source line 14 static flag=0 -> not needed
+ID 5 W main source line 16 static flag=1 -> NEEDED
+ID 6 R main source line 18 static flag=0 -> not needed
+ID 7 R main source line 20 static flag=0 -> not needed
+Result: 1 of 8 memory callbacks needed.
