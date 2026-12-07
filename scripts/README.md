@@ -7,10 +7,10 @@ Run everything inside the container (`make shell`, in `/workspace`).
 | `cover/cover_ir.sh` | Instruments a test with CoVer and keeps the IR (`full.ll`, `static.log`, `full.exe`). See `cover/README.md`. |
 | `cover/link_ir.sh` | Builds a program from a (possibly edited) `.ll` file. See `cover/README.md`. |
 | `minimize.py` | Baseline (#10): removes the memory callbacks one by one and keeps only the ones needed to still detect the error. |
+| `driver.py` | Uses the LLVM pass to remove memory callbacks one by one or in seeded random trials (#15, #16). |
+| `bugbench/run_cover.py` | Runs MPI-BugBench cases with CoVer and compares the result with the expected one (#25). See `tests/mpi-bugbench/README.md`. |
 
 ## minimize.py
-
-| `driver.py` | Uses the LLVM pass to remove memory callbacks one by one or in seeded random trials. |
 
 ```bash
 python3 scripts/minimize.py results/<test>/full.ll [--ranks 2]
