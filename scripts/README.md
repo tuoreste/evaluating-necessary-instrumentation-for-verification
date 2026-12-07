@@ -7,6 +7,8 @@ Run everything inside the container (`make shell`, in `/workspace`).
 | `cover/cover_ir.sh` | Instruments a test with CoVer and keeps the IR (`full.ll`, `static.log`, `full.exe`). See `cover/README.md`. |
 | `cover/link_ir.sh` | Builds a program from a (possibly edited) `.ll` file. See `cover/README.md`. |
 | `minimize.py` | Baseline (#10): removes the memory callbacks one by one and keeps only the ones needed to still detect the error. |
+| `driver.py` | Uses the LLVM pass to remove memory callbacks one by one or in seeded random trials (#15, #16). |
+| `bugbench/run_cover.py` | Runs MPI-BugBench cases with CoVer and compares the result with the expected one (#25). See `tests/mpi-bugbench/README.md`. |
 
 ## minimize.py
 
@@ -17,3 +19,20 @@ python3 scripts/minimize.py results/<test>/full.ll [--ranks 2]
 For each `PPDCV_MemRCallback` / `PPDCV_MemWCallback` line, the script deletes it, rebuilds with `cover/link_ir.sh` and runs the program with `mpiexec`. If "Contract violation detected" is still printed (stdout or stderr), the callback stays removed; otherwise it is put back.
 
 Writes `results/<test>/minimal.ll`, `results/<test>/minimize.log` and a row in `results/summary.csv` (see `results/README.md`). A test that reports no violation even with full instrumentation (a `.correct` version) only gets a row with `violation_with_full=False`.
+
+## driver.py
+
+Build the LLVM pass with `make pass` on the host. Then enter `make shell` and run this example from `/workspace`.
+
+```bash
+work=$(mktemp -d)
+scripts/cover/cover_ir.sh \
+  tests/data-race-read/irecv-read-before-wait.buggy.c "$work" full &&
+python3 scripts/driver.py "$work/full.ll" &&
+python3 scripts/driver.py "$work/full.ll" --mode random
+```
+
+- **One-by-one (default)** tries removing one more callback on each run. It keeps a removal if CoVer still reports a violation and writes the decisions to `driver_one_by_one.log`.
+- **Random** tests removal fractions from 0% to 90%, with 20 seeds per fraction. It prints a detection rate for each fraction and writes the individual trials to `random.csv`.
+
+Both outputs are saved beside the input `full.ll`.

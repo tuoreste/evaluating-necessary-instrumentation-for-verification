@@ -123,7 +123,7 @@ def random_experiment(full_ll):
         removed_out = Path(directory) / "removed.ids"
 
         with csv_path.open("w", newline="") as stream:
-            writer = csv.writer(stream)
+            writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(["fraction", "seed", "removed_ids", "detected"])
 
             for step in range(10):

@@ -78,4 +78,3 @@ CoVerCoverage_*
 results/**/*.exe
 pass/build/
 !results/**/*.log
-*.csv
