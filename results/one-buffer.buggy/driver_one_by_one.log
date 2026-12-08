@@ -1,0 +1,14 @@
+Errors found with full instrumentation: 1
+Baseline error sites: one-buffer.buggy.c:23
+ID 0 W main source line 0 static flag=0 -> not needed
+ID 1 W main source line 0 static flag=0 -> not needed
+ID 2 R main source line 18 static flag=0 -> not needed
+ID 3 R main source line 21 static flag=0 -> not needed
+ID 4 R main source line 23 static flag=1 -> NEEDED
+ID 5 W main source line 24 static flag=1 -> not needed
+ID 6 R main source line 25 static flag=0 -> not needed
+ID 7 R main source line 27 static flag=0 -> not needed
+ID 8 R main source line 27 static flag=0 -> not needed
+ID 9 R main source line 27 static flag=0 -> not needed
+ID 10 R main source line 27 static flag=0 -> not needed
+Result: 1 of 11 memory callbacks needed.

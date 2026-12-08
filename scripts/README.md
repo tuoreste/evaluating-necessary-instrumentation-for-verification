@@ -32,7 +32,7 @@ python3 scripts/driver.py "$work/full.ll" &&
 python3 scripts/driver.py "$work/full.ll" --mode random
 ```
 
-- **One-by-one (default)** tries removing one more callback on each run. It keeps a removal if CoVer still reports a violation and writes the decisions to `driver_one_by_one.log`.
-- **Random** tests removal fractions from 0% to 90%, with 20 seeds per fraction. It prints a detection rate for each fraction and writes the individual trials to `random.csv`.
+- **One-by-one (default)** tries removing one more callback on each run. It accepts a removal only if CoVer still reports every marked error found with full instrumentation. It writes the decisions to `driver_one_by_one.log`.
+- **Random** tries 20 seeds for each removal count, from zero to all memory callbacks. It prints the average number of baseline errors still found at each count and saves the individual trials in `random.csv`.
 
 Both outputs are saved beside the input `full.ll`.
