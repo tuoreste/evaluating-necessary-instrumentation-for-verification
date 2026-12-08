@@ -16,6 +16,7 @@ VIOLATION = "Contract violation detected"
 REFERENCE = re.compile(
     r"Reference:[ \t]+([^\r\n]+?):(\d+)(?::\d+)?(?=\s|$)"
 )
+ERROR_MARKER = re.compile(r"/\*\s*ERROR\s+\d+\s*\*/|//\s*BUG:")
 
 OPT = ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=removecallbacks"]
 
@@ -85,29 +86,48 @@ def detected(program):
 
     return set()
 
+def baseline_errors(full_ll):
+    """Return marked source locations reported with full instrumentation."""
+    with build(full_ll) as program:
+        locations = detected(program)
+
+    source_lines = {
+        file: file.read_text(errors="replace").splitlines()
+        for file in {file for file, _ in locations}
+        if file.is_file()
+    }
+    errors = set()
+    for file, line in locations:
+        lines = source_lines.get(file, ())
+        if 1 <= line <= len(lines) and ERROR_MARKER.search(lines[line - 1]):
+            errors.add((file, line))
+    return errors
+
 def one_by_one(full_ll):
-    """Keep each removal that still lets CoVer report a violation."""
+    """Keep each removal that preserves every baseline error."""
     callbacks = list_callbacks(full_ll)
     log_file = full_ll.with_name("driver_one_by_one.log")
     removed = set()
+    baseline = baseline_errors(full_ll)
 
-    with build(full_ll, removed) as program:
-        baseline_detected = bool(detected(program))
+    sites = ", ".join(f"{file.name}:{line}" for file, line in sorted(baseline))
+    entries = [
+        f"Errors found with full instrumentation: {len(baseline)}",
+        f"Baseline error sites: {sites or '-'}",
+    ]
 
-    entries = [f"Violation with full instrumentation: {baseline_detected}"]
-
-    if baseline_detected:
+    if baseline:
         for callback in callbacks:
             callback_id = int(callback["id"])
             trial_removed = removed | {callback_id}
 
             with build(full_ll, trial_removed) as program:
-                still_detected = bool(detected(program))
+                missing = baseline - detected(program)
 
-            if still_detected:
+            if not missing:
                 removed.add(callback_id)
 
-            decision = "not needed" if still_detected else "NEEDED"
+            decision = "NEEDED" if missing else "not needed"
             entries.append(
                 f"ID {callback_id} {callback['kind']} {callback['function']} "
                 f"source line {callback['line']} static flag={callback['static_flag']} "
@@ -117,7 +137,7 @@ def one_by_one(full_ll):
         needed = len(callbacks) - len(removed)
         entries.append(f"Result: {needed} of {len(callbacks)} memory callbacks needed.")
     else:
-        entries.append("The baseline reported no violation. No removals were tested.")
+        entries.append("The baseline reported no marked errors. No removals were tested.")
 
     report = "\n".join(entries)
     log_file.write_text(report + "\n")
