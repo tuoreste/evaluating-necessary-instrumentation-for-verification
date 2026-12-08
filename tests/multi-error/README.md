@@ -35,3 +35,16 @@ for t in three-buffers one-buffer; do
 done
 ```
 Expected: the buggy programs list every error line from the tables above (each report can also name the MPI call's line); the correct twins list nothing.
+
+## Result with full instrumentation (7 Dec)
+
+| Program | Errors in the code | Found by CoVer | Reported lines |
+|---|---|---|---|
+| `three-buffers.buggy` | 3 | **3** | 19, 25, 27 (+ MPI calls 18, 24, 26) |
+| `three-buffers.correct` | 0 | 0 | – |
+| `one-buffer.buggy` | 3 | **1** (error 1 only) | 23 (+ `MPI_Irecv` 22) |
+| `one-buffer.correct` | 0 | 0 | – |
+
+**Why `one-buffer` finds only 1 of 3:** CoVer seems to check only the **start address** of the buffer passed to `MPI_Irecv` (`buf` = `buf[0]`). Accesses to other elements (`buf[1]`, `buf[2]`) are not reported. Check: a copy of the program without the `buf[0]` line reports **nothing at all**, so CoVer doesn't just stop after the first error, it never sees the other two.
+
+So for the removal experiments (#37), the errors that can be lost are the ones CoVer finds with full instrumentation: 3 in `three-buffers`, 1 in `one-buffer`.
