@@ -4,6 +4,7 @@ import argparse
 import csv
 import os
 import subprocess
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "pass/build/RemoveCallbacks.so"
 LINK_IR = ROOT / "scripts/cover/link_ir.sh"
 VIOLATION = "Contract violation detected"
+REFERENCE = re.compile(
+    r"Reference:[ \t]+([^\r\n]+?):(\d+)(?::\d+)?(?=\s|$)"
+)
 
 OPT = ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=removecallbacks"]
 
@@ -71,10 +75,15 @@ def detected(program):
         timeout=120,
     )
     if VIOLATION in run.stdout:
-        return True
+        return {
+            (Path(file), int(line))
+            for file, line in REFERENCE.findall(run.stdout)
+        }
+
     if run.returncode != 0:
         raise RuntimeError(f"MPI exited with status {run.returncode}\n{run.stdout}")
-    return False
+
+    return set()
 
 def one_by_one(full_ll):
     """Keep each removal that still lets CoVer report a violation."""
@@ -83,7 +92,7 @@ def one_by_one(full_ll):
     removed = set()
 
     with build(full_ll, removed) as program:
-        baseline_detected = detected(program)
+        baseline_detected = bool(detected(program))
 
     entries = [f"Violation with full instrumentation: {baseline_detected}"]
 
@@ -93,7 +102,7 @@ def one_by_one(full_ll):
             trial_removed = removed | {callback_id}
 
             with build(full_ll, trial_removed) as program:
-                still_detected = detected(program)
+                still_detected = bool(detected(program))
 
             if still_detected:
                 removed.add(callback_id)
@@ -134,7 +143,7 @@ def random_experiment(full_ll):
                     with build(
                         full_ll, fraction=fraction, seed=seed, removed_out=removed_out
                     ) as program:
-                        was_detected = detected(program)
+                        was_detected = bool(detected(program))
 
                     removed_ids = " ".join(removed_out.read_text().split())
                     writer.writerow([fraction, seed, removed_ids, was_detected])
