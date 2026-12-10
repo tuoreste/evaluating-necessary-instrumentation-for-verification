@@ -1,0 +1,16 @@
+Errors found with full instrumentation: 3
+Baseline error sites: three-buffers.buggy.c:19, three-buffers.buggy.c:25, three-buffers.buggy.c:27
+ID 0 W main source line 0 static flag=0 -> not needed
+ID 1 W main source line 0 static flag=0 -> not needed
+ID 2 W main source line 11 static flag=0 -> not needed
+ID 3 W main source line 11 static flag=0 -> not needed
+ID 4 W main source line 11 static flag=0 -> not needed
+ID 5 W main source line 11 static flag=0 -> not needed
+ID 6 R main source line 17 static flag=0 -> not needed
+ID 7 W main source line 19 static flag=1 -> NEEDED
+ID 8 R main source line 23 static flag=0 -> not needed
+ID 9 R main source line 25 static flag=1 -> NEEDED
+ID 10 W main source line 27 static flag=1 -> NEEDED
+ID 11 R main source line 30 static flag=0 -> not needed
+ID 12 R main source line 30 static flag=1 -> not needed
+Result: 3 of 13 memory callbacks needed.

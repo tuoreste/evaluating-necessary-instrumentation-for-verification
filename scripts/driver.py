@@ -4,6 +4,8 @@ import argparse
 import csv
 import os
 import subprocess
+import re
+import math
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "pass/build/RemoveCallbacks.so"
 LINK_IR = ROOT / "scripts/cover/link_ir.sh"
 VIOLATION = "Contract violation detected"
+REFERENCE = re.compile(
+    r"Reference:[ \t]+([^\r\n]+?):(\d+)(?::\d+)?(?=\s|$)"
+)
+ERROR_MARKER = re.compile(r"/\*\s*ERROR\s+\d+\s*\*/|//\s*BUG:")
 
 OPT = ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=removecallbacks"]
 
@@ -71,34 +77,58 @@ def detected(program):
         timeout=120,
     )
     if VIOLATION in run.stdout:
-        return True
+        return {
+            (Path(file), int(line))
+            for file, line in REFERENCE.findall(run.stdout)
+        }
+
     if run.returncode != 0:
         raise RuntimeError(f"MPI exited with status {run.returncode}\n{run.stdout}")
-    return False
+
+    return set()
+
+def baseline_errors(full_ll):
+    """Return marked source locations reported with full instrumentation."""
+    with build(full_ll) as program:
+        locations = detected(program)
+
+    source_lines = {
+        file: file.read_text(errors="replace").splitlines()
+        for file in {file for file, _ in locations}
+        if file.is_file()
+    }
+    errors = set()
+    for file, line in locations:
+        lines = source_lines.get(file, ())
+        if 1 <= line <= len(lines) and ERROR_MARKER.search(lines[line - 1]):
+            errors.add((file, line))
+    return errors
 
 def one_by_one(full_ll):
-    """Keep each removal that still lets CoVer report a violation."""
+    """Keep each removal that preserves every baseline error."""
     callbacks = list_callbacks(full_ll)
     log_file = full_ll.with_name("driver_one_by_one.log")
     removed = set()
+    baseline = baseline_errors(full_ll)
 
-    with build(full_ll, removed) as program:
-        baseline_detected = detected(program)
+    sites = ", ".join(f"{file.name}:{line}" for file, line in sorted(baseline))
+    entries = [
+        f"Errors found with full instrumentation: {len(baseline)}",
+        f"Baseline error sites: {sites or '-'}",
+    ]
 
-    entries = [f"Violation with full instrumentation: {baseline_detected}"]
-
-    if baseline_detected:
+    if baseline:
         for callback in callbacks:
             callback_id = int(callback["id"])
             trial_removed = removed | {callback_id}
 
             with build(full_ll, trial_removed) as program:
-                still_detected = detected(program)
+                missing = baseline - detected(program)
 
-            if still_detected:
+            if not missing:
                 removed.add(callback_id)
 
-            decision = "not needed" if still_detected else "NEEDED"
+            decision = "NEEDED" if missing else "not needed"
             entries.append(
                 f"ID {callback_id} {callback['kind']} {callback['function']} "
                 f"source line {callback['line']} static flag={callback['static_flag']} "
@@ -108,43 +138,62 @@ def one_by_one(full_ll):
         needed = len(callbacks) - len(removed)
         entries.append(f"Result: {needed} of {len(callbacks)} memory callbacks needed.")
     else:
-        entries.append("The baseline reported no violation. No removals were tested.")
+        entries.append("The baseline reported no marked errors. No removals were tested.")
 
     report = "\n".join(entries)
     log_file.write_text(report + "\n")
     print(report)
 
 def random_experiment(full_ll):
-    """Measure how often CoVer detects a violation at each removal fraction."""
+    """Measure how many baseline errors survive each removal count."""
     csv_path = full_ll.with_name("random.csv")
+    total_callbacks = len(list_callbacks(full_ll))
+    baseline = baseline_errors(full_ll)
+    errors_total = len(baseline)
     seeds = range(20)
 
-    with TemporaryDirectory(prefix="cover-random-") as directory:
-        removed_out = Path(directory) / "removed.ids"
+    print(f"Errors found with full instrumentation: {errors_total}")
+    print("Removed callbacks | Average errors found")
 
-        with csv_path.open("w", newline="") as stream:
+    with TemporaryDirectory(prefix="cover-random-", dir=full_ll.parent) as directory:
+        workdir = Path(directory)
+        removed_out = workdir / "removed.ids"
+        pending_csv = workdir / "random.csv"
+
+        with pending_csv.open("w", newline="") as stream:
             writer = csv.writer(stream, lineterminator="\n")
-            writer.writerow(["fraction", "seed", "removed_ids", "detected"])
+            writer.writerow(
+                ["removed_count", "seed", "removed_ids", "errors_found", "errors_total"]
+            )
 
-            for step in range(10):
-                fraction = step / 10
-                hits = 0
+            for removed_count in range(total_callbacks + 1):
+                fraction = removed_count / total_callbacks if total_callbacks else 0.0
+                if int(fraction * total_callbacks) < removed_count:
+                    fraction = math.nextafter(fraction, 1.0)
 
+                found_sum = 0
                 for seed in seeds:
                     with build(
                         full_ll, fraction=fraction, seed=seed, removed_out=removed_out
                     ) as program:
-                        was_detected = detected(program)
+                        ids = removed_out.read_text().split()
+                        if len(ids) != removed_count or len(set(ids)) != removed_count:
+                            raise RuntimeError(
+                                f"Expected {removed_count} unique removed IDs for seed {seed}, "
+                                f"got {ids}"
+                            )
 
-                    removed_ids = " ".join(removed_out.read_text().split())
-                    writer.writerow([fraction, seed, removed_ids, was_detected])
-                    hits += was_detected
+                        errors_found = len(baseline & detected(program))
 
-                print(
-                    f"{fraction:.0%} removed: {hits}/{len(seeds)} detected "
-                    f"({hits / len(seeds):.0%})",
-                    flush=True,
-                )
+                    writer.writerow(
+                        [removed_count, seed, " ".join(ids), errors_found, errors_total]
+                    )
+                    found_sum += errors_found
+
+                average = found_sum / len(seeds)
+                print(f"{removed_count:17} | {average:20.2f}", flush=True)
+
+        pending_csv.replace(csv_path)
 
     print(f"Wrote {csv_path}")
 
