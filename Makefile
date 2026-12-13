@@ -17,7 +17,7 @@ LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
 LULESH_BUILD_DIR ?= /tmp/lulesh-build
 COVER_PREFIX ?= /opt/cover
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline lulesh-timing
 
 BUILD_JOBS ?= 1
 
@@ -129,6 +129,22 @@ lulesh-baseline: lulesh-cover
 	else \
 		echo "No runtime violation"; \
 	fi
+
+lulesh-timing: lulesh-build lulesh-cover
+	@set -e; \
+	cd "$(LULESH_BUILD_DIR)"; \
+	for trial in 1 2 3; do \
+		for exe in lulesh lulesh-cover; do \
+			log="$$exe-$$trial.log"; \
+			timing="$$exe-$$trial.time"; \
+			{ time -p mpiexec --allow-run-as-root --oversubscribe -n "$(LULESH_RANKS)" \
+				"./$$exe" -s "$(LULESH_SIZE)" >"$$log" 2>&1; } 2>"$$timing"; \
+			grep -q '^Run completed:' "$$log"; \
+			if grep -F 'Contract violation detected' "$$log"; then exit 1; fi; \
+			printf '%s run %s: ' "$$exe" "$$trial"; \
+			grep '^real ' "$$timing"; \
+		done; \
+	done
 
 start: build
 	@echo "Environment ready."
