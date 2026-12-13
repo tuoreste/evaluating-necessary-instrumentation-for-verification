@@ -17,7 +17,7 @@ LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
 LULESH_BUILD_DIR ?= /tmp/lulesh-build
 COVER_PREFIX ?= /opt/cover
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover
 
 BUILD_JOBS ?= 1
 
@@ -103,6 +103,15 @@ lulesh-ir:
 		modules+=("$$bc"); \
 	done; \
 	llvm-link "$${modules[@]}" -o "$(LULESH_BUILD_DIR)/lulesh-linked.bc"
+
+lulesh-cover: lulesh-ir
+	opt --load-pass-plugin="$(COVER_PREFIX)/lib/DSA.so" \
+		--load-pass-plugin="$(COVER_PREFIX)/lib/CoVerPlugin.so" \
+		-passes='function(sroa),instrumentIntrinsics,contractVerifierPreCall,contractVerifierPostCall,contractVerifierRelease,contractVerifierParam,contractVerifierAlloc,contractPostProcess,instrumentContracts' \
+		-cover-instrument-type=full -S "$(LULESH_BUILD_DIR)/lulesh-linked.bc" \
+		-o "$(LULESH_BUILD_DIR)/full.ll" >"$(LULESH_BUILD_DIR)/static.log" 2>&1
+	COVER_PREFIX="$(COVER_PREFIX)" scripts/cover/link_ir.sh --linker mpicxx \
+		"$(LULESH_BUILD_DIR)/full.ll" "$(LULESH_BUILD_DIR)/lulesh-cover"
 
 start: build
 	@echo "Environment ready."
