@@ -17,9 +17,12 @@ LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
 LULESH_BUILD_DIR ?= /tmp/lulesh-build
 COVER_PREFIX ?= /opt/cover
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline
 
 BUILD_JOBS ?= 1
+
+LULESH_RANKS ?= 8
+LULESH_SIZE ?= 5
 
 help:
 	@printf '%s\n' \
@@ -112,6 +115,20 @@ lulesh-cover: lulesh-ir
 		-o "$(LULESH_BUILD_DIR)/full.ll" >"$(LULESH_BUILD_DIR)/static.log" 2>&1
 	COVER_PREFIX="$(COVER_PREFIX)" scripts/cover/link_ir.sh --linker mpicxx \
 		"$(LULESH_BUILD_DIR)/full.ll" "$(LULESH_BUILD_DIR)/lulesh-cover"
+
+lulesh-baseline: lulesh-cover
+	PYTHONPATH=scripts/cover python3 -B -c \
+		'import sys; from pathlib import Path; from cover_ir import count_callbacks; print(count_callbacks(Path(sys.argv[1])))' \
+		"$(LULESH_BUILD_DIR)/full.ll"
+	cd "$(LULESH_BUILD_DIR)" && \
+		mpiexec --allow-run-as-root --oversubscribe -n "$(LULESH_RANKS)" \
+			./lulesh-cover -s "$(LULESH_SIZE)" >runtime.log 2>&1
+	@grep -E 'Run completed|Problem size|MPI tasks|Iteration count' "$(LULESH_BUILD_DIR)/runtime.log"
+	@if grep -F 'Contract violation detected' "$(LULESH_BUILD_DIR)/runtime.log"; then \
+		exit 1; \
+	else \
+		echo "No runtime violation"; \
+	fi
 
 start: build
 	@echo "Environment ready."

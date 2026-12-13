@@ -26,22 +26,17 @@ def run(command: list[object], log_file: Path | None = None,) -> None:
             )
 
 def count_callbacks(ir_file: Path) -> dict[str, int]:
-    """Count CoVer callback calls in textual LLVM IR."""
-    lines = ir_file.read_text().splitlines()
+    """Count CoVer callback sites in textual LLVM IR."""
+    calls = [
+        line
+        for line in ir_file.read_text().splitlines()
+        if "call " in line or "invoke " in line
+    ]
 
     return {
-        "function": sum(
-            "call " in line and "@PPDCV_FunctionCallback" in line
-            for line in lines
-        ),
-        "memory_read": sum(
-            "call " in line and "@PPDCV_MemRCallback" in line
-            for line in lines
-        ),
-        "memory_write": sum(
-            "call " in line and "@PPDCV_MemWCallback" in line
-            for line in lines
-        ),
+        "function": sum("@PPDCV_FunctionCallback(" in line for line in calls),
+        "memory_read": sum("@PPDCV_MemRCallback(" in line for line in calls),
+        "memory_write": sum("@PPDCV_MemWCallback(" in line for line in calls),
     }
 
 def main() -> None:
