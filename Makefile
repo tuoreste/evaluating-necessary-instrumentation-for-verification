@@ -12,7 +12,7 @@ BUGBENCH_REPO := mpi-bugbench
 COVER_URL ?= https://github.com/tudasc/CoVer.git
 BUGBENCH_URL ?= https://git-ce.rwth-aachen.de/hpc-public/mpi-bugbench.git
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source
 
 BUILD_JOBS ?= 1
 
@@ -66,6 +66,13 @@ sources:
 		exit 1; \
 	fi
 
+lulesh-source:
+	@if [ -e "$(EXTERNAL_DIR)/LULESH/.git" ]; then \
+		echo "LULESH: found"; \
+	else \
+		mkdir -p "$(EXTERNAL_DIR)" && \
+		git clone https://github.com/LLNL/LULESH.git "$(EXTERNAL_DIR)/LULESH"; \
+	fi
 
 start: build
 	@echo "Environment ready."
@@ -119,3 +126,50 @@ clean-all:
 
 shell: check
 	@docker run --rm -it -v "$(CURDIR):/workspace" -w /workspace cover-lab:latest bash
+
+
+DEMO_SRC ?= tests/data-race-read/irecv-read-before-wait.buggy.c
+BUGBENCH_BATCH ?= 0
+
+demo-driver:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-driver.XXXXXX); \
+	echo "Files: $$work"; \
+	scripts/cover/cover_ir.sh "$(DEMO_SRC)" "$$work" full >"$$work/build.log"; \
+	python3 -B scripts/driver.py "$$work/full.ll" 2>"$$work/pass.log"
+
+demo-own-tests:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-tests.XXXXXX); \
+	echo "Logs: $$work"; \
+	for name in three-buffers.buggy three-buffers.correct one-buffer.buggy one-buffer.correct; do \
+		out="$$work/$$name"; \
+		mkdir -p "$$out"; \
+		scripts/cover/cover_ir.sh "tests/multi-error/$$name.c" "$$out" full >"$$out/build.log"; \
+		(cd "$$out" && mpiexec --allow-run-as-root -n 2 ./full.exe >runtime.log 2>&1); \
+		echo "=== $$name"; \
+		if grep -q 'Contract violation detected' "$$out/runtime.log"; then \
+			grep -oE 'Contract violation detected|Local Data Race - Local (read|write)|Reference: .*:[0-9]+' \
+				"$$out/runtime.log" | sort -u; \
+		else \
+			echo "No runtime violation"; \
+		fi; \
+	done
+
+demo-bugbench:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-bugbench.XXXXXX); \
+	bench="$$work/cases"; \
+	echo "Logs: $$work"; \
+	(cd "$(EXTERNAL_DIR)/$(BUGBENCH_REPO)" && \
+		python3 -B scripts/generate.py --level 1 --outpath "$$bench") >"$$work/generate.log" 2>&1 \
+		|| { tail -n 20 "$$work/generate.log"; exit 1; }; \
+	if [ "$(BUGBENCH_BATCH)" = 1 ]; then \
+		python3 -B scripts/bugbench/run_cover.py "$$bench" "$$work/run" \
+			--batch --summary "$$work/summary.csv"; \
+	else \
+		for src in COLL/Correct-mpi_allgather-001.c P2P/LocalConcurrency-mpi_irecv-001.c; do \
+			echo "=== $$src"; \
+			python3 -B scripts/bugbench/run_cover.py "$$bench/$$src" "$$work/run/$$src"; \
+		done; \
+	fi
