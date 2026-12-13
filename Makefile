@@ -12,7 +12,11 @@ BUGBENCH_REPO := mpi-bugbench
 COVER_URL ?= https://github.com/tudasc/CoVer.git
 BUGBENCH_URL ?= https://git-ce.rwth-aachen.de/hpc-public/mpi-bugbench.git
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source
+LULESH_REPO := LULESH
+LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
+LULESH_BUILD_DIR ?= /tmp/lulesh-build
+
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build
 
 BUILD_JOBS ?= 1
 
@@ -59,6 +63,11 @@ sources:
 	else \
 		echo "MPI-BugBench: found"; \
 	fi; \
+	if [ -e "$(EXTERNAL_DIR)/$(LULESH_REPO)/.git" ]; then \
+		echo "LULESH: found"; \
+	else \
+		echo "LULESH missing. Clone with: make lulesh-source"; \
+	fi; \
 	[ $$missing -eq 0 ]
 	@if git -C "$(EXTERNAL_DIR)/$(COVER_REPO)" submodule status | grep -q '^-'; then \
 		echo "CoVer submodules missing. Run:"; \
@@ -67,12 +76,16 @@ sources:
 	fi
 
 lulesh-source:
-	@if [ -e "$(EXTERNAL_DIR)/LULESH/.git" ]; then \
+	@if [ -e "$(EXTERNAL_DIR)/$(LULESH_REPO)/.git" ]; then \
 		echo "LULESH: found"; \
 	else \
 		mkdir -p "$(EXTERNAL_DIR)" && \
-		git clone https://github.com/LLNL/LULESH.git "$(EXTERNAL_DIR)/LULESH"; \
+		git clone "$(LULESH_BUILD)" "$(EXTERNAL_DIR)/$(LULESH_REPO)"; \
 	fi
+
+lulesh-build:
+	mkdir -p "$(LULESH_BUILD_DIR)"
+	mpicxx -O0 -g -fPIC -DUSE_MPI=1 "$(EXTERNAL_DIR)/$(LULESH_REPO)"/*.cc -o "$(LULESH_BUILD_DIR)/lulesh"
 
 start: build
 	@echo "Environment ready."
