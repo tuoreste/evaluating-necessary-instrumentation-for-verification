@@ -15,8 +15,9 @@ BUGBENCH_URL ?= https://git-ce.rwth-aachen.de/hpc-public/mpi-bugbench.git
 LULESH_REPO := LULESH
 LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
 LULESH_BUILD_DIR ?= /tmp/lulesh-build
+COVER_PREFIX ?= /opt/cover
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir
 
 BUILD_JOBS ?= 1
 
@@ -86,6 +87,22 @@ lulesh-source:
 lulesh-build:
 	mkdir -p "$(LULESH_BUILD_DIR)"
 	mpicxx -O0 -g -fPIC -DUSE_MPI=1 "$(EXTERNAL_DIR)/$(LULESH_REPO)"/*.cc -o "$(LULESH_BUILD_DIR)/lulesh"
+
+lulesh-ir:
+	mkdir -p "$(LULESH_BUILD_DIR)/bitcode"
+	@set -e; \
+	modules=(); \
+	for src in "$(EXTERNAL_DIR)/$(LULESH_REPO)"/*.cc; do \
+		name=$$(basename "$$src" .cc); \
+		bc="$(LULESH_BUILD_DIR)/bitcode/$$name.bc"; \
+		mpicxx -O0 -g -fPIC -DUSE_MPI=1 -emit-llvm -c \
+			-Xclang -disable-O0-optnone \
+			-I"$(COVER_PREFIX)/include" \
+			-include "$(COVER_PREFIX)/include/mpi_contracts.h" \
+			"$$src" -o "$$bc"; \
+		modules+=("$$bc"); \
+	done; \
+	llvm-link "$${modules[@]}" -o "$(LULESH_BUILD_DIR)/lulesh-linked.bc"
 
 start: build
 	@echo "Environment ready."
