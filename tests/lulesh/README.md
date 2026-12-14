@@ -46,8 +46,8 @@ the container.
 
 | Build | Run 1 (s) | Run 2 (s) | Run 3 (s) |
 | --- | ---: | ---: | ---: |
-| Plain MPI | | | |
-| Full CoVer | | | |
+| Plain MPI | 0.51 | 0.53 | 0.53 |
+| Full CoVer | 3.68 | 3.43 | 3.35 |
 
 Times are wall-clock seconds and include MPI startup. Each run has its own
 `.log` and `.time` file in the build directory.
