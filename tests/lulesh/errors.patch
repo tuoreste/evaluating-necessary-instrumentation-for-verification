@@ -1,0 +1,21 @@
+diff --git a/lulesh-comm.cc b/lulesh-comm.cc
+index f722c10..57288d1 100644
+--- a/lulesh-comm.cc
++++ b/lulesh-comm.cc
+@@ -110,6 +110,7 @@ void CommRecv(Domain& domain, Int_t msgType, Index_t xferFields,
+       MPI_Irecv(&domain.commDataRecv[pmsg * maxPlaneComm],
+                 recvCount, baseType, fromRank, msgType,
+                 MPI_COMM_WORLD, &domain.recvRequest[pmsg]) ;
++      volatile Real_t earlyRecv = domain.commDataRecv[pmsg * maxPlaneComm] ; /* ERROR 1 */
+       ++pmsg ;
+    }
+    if (planeMax) {
+@@ -420,6 +421,8 @@ void CommSend(Domain& domain, Int_t msgType,
+          MPI_Isend(destAddr, xferFields*sendCount, baseType,
+                    myRank - domain.tp()*domain.tp(), msgType,
+                    MPI_COMM_WORLD, &domain.sendRequest[pmsg]) ;
++         volatile Real_t* pendingSend = destAddr ;
++         *pendingSend = *pendingSend ; /* ERROR 2 */
+          ++pmsg ;
+       }
+       if (planeMax && doSend) {
