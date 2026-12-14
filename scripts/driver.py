@@ -34,7 +34,7 @@ def list_callbacks(full_ll):
             return list(csv.DictReader(stream))
 
 @contextmanager
-def build(full_ll, remove_ids=(), *, fraction=None, seed=0, removed_out=None):
+def build(full_ll, remove_ids=(), *, fraction=None, seed=0, removed_out=None, linker="mpicc"):
     """Build a trial by callback ID or by seeded fraction."""
     with TemporaryDirectory(prefix="cover-trial-") as directory:
         workdir = Path(directory)
@@ -55,16 +55,16 @@ def build(full_ll, remove_ids=(), *, fraction=None, seed=0, removed_out=None):
             check=True,
         )
         subprocess.run(
-            [LINK_IR, reduced_ll, program],
+            [LINK_IR, reduced_ll, program, "--linker", linker],
             check=True,
             stdout=subprocess.DEVNULL,
         )
         yield program
 
 
-def detected(program):
-    """Run two MPI ranks and check their combined output for a violation."""
-    command = ["mpiexec", "--oversubscribe", "-n", "2", program]
+def detected(program, *, ranks=2, program_args=()):
+    """Run MPI and return the source locations reported by CoVer."""
+    command = ["mpiexec", "--oversubscribe", "-n", str(ranks), program, *program_args]
     if os.geteuid() == 0:
         command.insert(1, "--allow-run-as-root")
 
@@ -87,10 +87,10 @@ def detected(program):
 
     return set()
 
-def baseline_errors(full_ll):
+def baseline_errors(full_ll, *, linker="mpicc", **run_options):
     """Return marked source locations reported with full instrumentation."""
-    with build(full_ll) as program:
-        locations = detected(program)
+    with build(full_ll, linker=linker) as program:
+        locations = detected(program, **run_options)
 
     source_lines = {
         file: file.read_text(errors="replace").splitlines()
@@ -104,12 +104,12 @@ def baseline_errors(full_ll):
             errors.add((file, line))
     return errors
 
-def one_by_one(full_ll):
+def one_by_one(full_ll, *, linker="mpicc", **run_options):
     """Keep each removal that preserves every baseline error."""
     callbacks = list_callbacks(full_ll)
     log_file = full_ll.with_name("driver_one_by_one.log")
     removed = set()
-    baseline = baseline_errors(full_ll)
+    baseline = baseline_errors(full_ll, linker=linker, **run_options)
 
     sites = ", ".join(f"{file.name}:{line}" for file, line in sorted(baseline))
     entries = [
@@ -122,8 +122,8 @@ def one_by_one(full_ll):
             callback_id = int(callback["id"])
             trial_removed = removed | {callback_id}
 
-            with build(full_ll, trial_removed) as program:
-                missing = baseline - detected(program)
+            with build(full_ll, trial_removed, linker=linker) as program:
+                missing = baseline - detected(program, **run_options)
 
             if not missing:
                 removed.add(callback_id)
@@ -144,11 +144,11 @@ def one_by_one(full_ll):
     log_file.write_text(report + "\n")
     print(report)
 
-def random_experiment(full_ll):
+def random_experiment(full_ll, *, linker="mpicc", **run_options):
     """Measure how many baseline errors survive each removal count."""
     csv_path = full_ll.with_name("random.csv")
     total_callbacks = len(list_callbacks(full_ll))
-    baseline = baseline_errors(full_ll)
+    baseline = baseline_errors(full_ll, linker=linker, **run_options)
     errors_total = len(baseline)
     seeds = range(20)
 
@@ -174,7 +174,7 @@ def random_experiment(full_ll):
                 found_sum = 0
                 for seed in seeds:
                     with build(
-                        full_ll, fraction=fraction, seed=seed, removed_out=removed_out
+                        full_ll, fraction=fraction, seed=seed, removed_out=removed_out, linker=linker
                     ) as program:
                         ids = removed_out.read_text().split()
                         if len(ids) != removed_count or len(set(ids)) != removed_count:
@@ -183,7 +183,7 @@ def random_experiment(full_ll):
                                 f"got {ids}"
                             )
 
-                        errors_found = len(baseline & detected(program))
+                        errors_found = len(baseline & detected(program, **run_options))
 
                     writer.writerow(
                         [removed_count, seed, " ".join(ids), errors_found, errors_total]
@@ -201,10 +201,25 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("full_ll", type=Path, help="CoVer-instrumented LLVM IR")
     parser.add_argument("--mode", choices=("one-by-one", "random"), default="one-by-one")
+    parser.add_argument("--ranks", type=int, default=2)
+    parser.add_argument("--program-args", default="")
+    parser.add_argument("--linker", choices=("mpicc", "mpicxx"), default="mpicc")
     args = parser.parse_args()
-    full_ll = args.full_ll.resolve()
 
+    if args.ranks < 1:
+        parser.error("--ranks must be positive")
+    try:
+        program_args = shlex.split(args.program_args)
+    except ValueError as error:
+        parser.error(f"Invalid --program-args: {error}")
+
+    full_ll = args.full_ll.resolve()
+    options = {
+        "ranks": args.ranks,
+        "program_args": program_args,
+        "linker": args.linker,
+    }
     if args.mode == "random":
-        random_experiment(full_ll)
+        random_experiment(full_ll, **options)
     else:
-        one_by_one(full_ll)
+        one_by_one(full_ll, **options)
