@@ -145,10 +145,16 @@ def one_by_one(full_ll, *, linker="mpicc", **run_options):
     log_file.write_text(report + "\n")
     print(report)
 
-def random_experiment(full_ll, *, linker="mpicc", **run_options):
+def random_experiment(full_ll, *, linker="mpicc", removed_counts=None, **run_options):
     """Measure how many baseline errors survive each removal count."""
     csv_path = full_ll.with_name("random.csv")
     total_callbacks = len(list_callbacks(full_ll))
+    if removed_counts is None:
+        removed_counts = range(total_callbacks + 1)
+    else:
+        removed_counts = sorted(set(removed_counts))
+        if any(count < 0 or count > total_callbacks for count in removed_counts):
+            raise SystemExit(f"Removal counts must be between 0 and {total_callbacks}.")
     baseline = baseline_errors(full_ll, linker=linker, **run_options)
     errors_total = len(baseline)
     seeds = range(20)
@@ -167,7 +173,7 @@ def random_experiment(full_ll, *, linker="mpicc", **run_options):
                 ["removed_count", "seed", "removed_ids", "errors_found", "errors_total"]
             )
 
-            for removed_count in range(total_callbacks + 1):
+            for removed_count in removed_counts:
                 fraction = removed_count / total_callbacks if total_callbacks else 0.0
                 if int(fraction * total_callbacks) < removed_count:
                     fraction = math.nextafter(fraction, 1.0)
@@ -205,7 +211,15 @@ if __name__ == "__main__":
     parser.add_argument("--ranks", type=int, default=2)
     parser.add_argument("--program-args", default="")
     parser.add_argument("--linker", choices=("mpicc", "mpicxx"), default="mpicc")
+    parser.add_argument(
+        "--removed-counts",
+        type=int,
+        nargs="+",
+        help="Test these callback removal counts in random mode",
+    )
     args = parser.parse_args()
+    if args.removed_counts is not None and args.mode != "random":
+        parser.error("--removed-counts requires --mode random")
 
     if args.ranks < 1:
         parser.error("--ranks must be positive")
@@ -221,6 +235,6 @@ if __name__ == "__main__":
         "linker": args.linker,
     }
     if args.mode == "random":
-        random_experiment(full_ll, **options)
+        random_experiment(full_ll, removed_counts=args.removed_counts, **options)
     else:
         one_by_one(full_ll, **options)
