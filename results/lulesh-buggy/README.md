@@ -11,10 +11,22 @@ to 100%. It covers 504 of the 3,124 possible removal counts.
 
 ## Reproduce the sampled curve
 
-Use a separate LULESH checkout at `3e01c40b3281aadb7f996525cdd4a3354f6d3801`
-and apply `tests/lulesh/errors.patch` there. Build the pass with `make pass`
-on the host, then run these commands inside `make shell` once the LULESH
-build targets from #38 are available:
+From the project root on the host, prepare a separate patched LULESH checkout:
+
+```bash
+make lulesh-source
+git -C external/LULESH worktree add --detach \
+  "$PWD/external/LULESH-buggy" 3e01c40b3281aadb7f996525cdd4a3354f6d3801
+git -C external/LULESH-buggy apply "$PWD/tests/lulesh/errors.patch"
+make pass
+make shell
+```
+
+The commit ID pins LULESH to the exact version used in this experiment.
+This gives `errors.patch` the source it was written for and lets contributors
+reproduce the same error locations and callback counts.
+
+Inside `make shell`, build the patched program and run the sampled experiment.
 
 ```bash
 out=$(mktemp -d)
