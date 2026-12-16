@@ -12,9 +12,17 @@ BUGBENCH_REPO := mpi-bugbench
 COVER_URL ?= https://github.com/tudasc/CoVer.git
 BUGBENCH_URL ?= https://git-ce.rwth-aachen.de/hpc-public/mpi-bugbench.git
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all
+LULESH_REPO := LULESH
+LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
+LULESH_BUILD_DIR ?= /tmp/lulesh-build
+COVER_PREFIX ?= /opt/cover
+
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline lulesh-timing
 
 BUILD_JOBS ?= 1
+
+LULESH_RANKS ?= 8
+LULESH_SIZE ?= 5
 
 help:
 	@printf '%s\n' \
@@ -59,6 +67,11 @@ sources:
 	else \
 		echo "MPI-BugBench: found"; \
 	fi; \
+	if [ -e "$(EXTERNAL_DIR)/$(LULESH_REPO)/.git" ]; then \
+		echo "LULESH: found"; \
+	else \
+		echo "LULESH missing. Clone with: make lulesh-source"; \
+	fi; \
 	[ $$missing -eq 0 ]
 	@if git -C "$(EXTERNAL_DIR)/$(COVER_REPO)" submodule status | grep -q '^-'; then \
 		echo "CoVer submodules missing. Run:"; \
@@ -66,6 +79,72 @@ sources:
 		exit 1; \
 	fi
 
+lulesh-source:
+	@if [ -e "$(EXTERNAL_DIR)/$(LULESH_REPO)/.git" ]; then \
+		echo "LULESH: found"; \
+	else \
+		mkdir -p "$(EXTERNAL_DIR)" && \
+		git clone "$(LULESH_BUILD)" "$(EXTERNAL_DIR)/$(LULESH_REPO)"; \
+	fi
+
+lulesh-build:
+	mkdir -p "$(LULESH_BUILD_DIR)"
+	mpicxx -O0 -g -fPIC -DUSE_MPI=1 "$(EXTERNAL_DIR)/$(LULESH_REPO)"/*.cc -o "$(LULESH_BUILD_DIR)/lulesh"
+
+lulesh-ir:
+	mkdir -p "$(LULESH_BUILD_DIR)/bitcode"
+	@set -e; \
+	modules=(); \
+	for src in "$(EXTERNAL_DIR)/$(LULESH_REPO)"/*.cc; do \
+		name=$$(basename "$$src" .cc); \
+		bc="$(LULESH_BUILD_DIR)/bitcode/$$name.bc"; \
+		mpicxx -O0 -g -fPIC -DUSE_MPI=1 -emit-llvm -c \
+			-Xclang -disable-O0-optnone \
+			-I"$(COVER_PREFIX)/include" \
+			-include "$(COVER_PREFIX)/include/mpi_contracts.h" \
+			"$$src" -o "$$bc"; \
+		modules+=("$$bc"); \
+	done; \
+	llvm-link "$${modules[@]}" -o "$(LULESH_BUILD_DIR)/lulesh-linked.bc"
+
+lulesh-cover: lulesh-ir
+	opt --load-pass-plugin="$(COVER_PREFIX)/lib/DSA.so" \
+		--load-pass-plugin="$(COVER_PREFIX)/lib/CoVerPlugin.so" \
+		-passes='function(sroa),instrumentIntrinsics,contractVerifierPreCall,contractVerifierPostCall,contractVerifierRelease,contractVerifierParam,contractVerifierAlloc,contractPostProcess,instrumentContracts' \
+		-cover-instrument-type=full -S "$(LULESH_BUILD_DIR)/lulesh-linked.bc" \
+		-o "$(LULESH_BUILD_DIR)/full.ll" >"$(LULESH_BUILD_DIR)/static.log" 2>&1
+	COVER_PREFIX="$(COVER_PREFIX)" scripts/cover/link_ir.sh --linker mpicxx \
+		"$(LULESH_BUILD_DIR)/full.ll" "$(LULESH_BUILD_DIR)/lulesh-cover"
+
+lulesh-baseline: lulesh-cover
+	PYTHONPATH=scripts/cover python3 -B -c \
+		'import sys; from pathlib import Path; from cover_ir import count_callbacks; print(count_callbacks(Path(sys.argv[1])))' \
+		"$(LULESH_BUILD_DIR)/full.ll"
+	cd "$(LULESH_BUILD_DIR)" && \
+		mpiexec --allow-run-as-root --oversubscribe -n "$(LULESH_RANKS)" \
+			./lulesh-cover -s "$(LULESH_SIZE)" >runtime.log 2>&1
+	@grep -E 'Run completed|Problem size|MPI tasks|Iteration count' "$(LULESH_BUILD_DIR)/runtime.log"
+	@if grep -F 'Contract violation detected' "$(LULESH_BUILD_DIR)/runtime.log"; then \
+		exit 1; \
+	else \
+		echo "No runtime violation"; \
+	fi
+
+lulesh-timing: lulesh-build lulesh-cover
+	@set -e; \
+	cd "$(LULESH_BUILD_DIR)"; \
+	for trial in 1 2 3; do \
+		for exe in lulesh lulesh-cover; do \
+			log="$$exe-$$trial.log"; \
+			timing="$$exe-$$trial.time"; \
+			{ time -p mpiexec --allow-run-as-root --oversubscribe -n "$(LULESH_RANKS)" \
+				"./$$exe" -s "$(LULESH_SIZE)" >"$$log" 2>&1; } 2>"$$timing"; \
+			grep -q '^Run completed:' "$$log"; \
+			if grep -F 'Contract violation detected' "$$log"; then exit 1; fi; \
+			printf '%s run %s: ' "$$exe" "$$trial"; \
+			grep '^real ' "$$timing"; \
+		done; \
+	done
 
 start: build
 	@echo "Environment ready."
@@ -119,3 +198,50 @@ clean-all:
 
 shell: check
 	@docker run --rm -it -v "$(CURDIR):/workspace" -w /workspace cover-lab:latest bash
+
+
+DEMO_SRC ?= tests/data-race-read/irecv-read-before-wait.buggy.c
+BUGBENCH_BATCH ?= 0
+
+demo-driver:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-driver.XXXXXX); \
+	echo "Files: $$work"; \
+	scripts/cover/cover_ir.sh "$(DEMO_SRC)" "$$work" full >"$$work/build.log"; \
+	python3 -B scripts/driver.py "$$work/full.ll" 2>"$$work/pass.log"
+
+demo-own-tests:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-tests.XXXXXX); \
+	echo "Logs: $$work"; \
+	for name in three-buffers.buggy three-buffers.correct one-buffer.buggy one-buffer.correct; do \
+		out="$$work/$$name"; \
+		mkdir -p "$$out"; \
+		scripts/cover/cover_ir.sh "tests/multi-error/$$name.c" "$$out" full >"$$out/build.log"; \
+		(cd "$$out" && mpiexec --allow-run-as-root -n 2 ./full.exe >runtime.log 2>&1); \
+		echo "=== $$name"; \
+		if grep -q 'Contract violation detected' "$$out/runtime.log"; then \
+			grep -oE 'Contract violation detected|Local Data Race - Local (read|write)|Reference: .*:[0-9]+' \
+				"$$out/runtime.log" | sort -u; \
+		else \
+			echo "No runtime violation"; \
+		fi; \
+	done
+
+demo-bugbench:
+	@set -e; \
+	work=$$(mktemp -d /tmp/cover-bugbench.XXXXXX); \
+	bench="$$work/cases"; \
+	echo "Logs: $$work"; \
+	(cd "$(EXTERNAL_DIR)/$(BUGBENCH_REPO)" && \
+		python3 -B scripts/generate.py --level 1 --outpath "$$bench") >"$$work/generate.log" 2>&1 \
+		|| { tail -n 20 "$$work/generate.log"; exit 1; }; \
+	if [ "$(BUGBENCH_BATCH)" = 1 ]; then \
+		python3 -B scripts/bugbench/run_cover.py "$$bench" "$$work/run" \
+			--batch --summary "$$work/summary.csv"; \
+	else \
+		for src in COLL/Correct-mpi_allgather-001.c P2P/LocalConcurrency-mpi_irecv-001.c; do \
+			echo "=== $$src"; \
+			python3 -B scripts/bugbench/run_cover.py "$$bench/$$src" "$$work/run/$$src"; \
+		done; \
+	fi
