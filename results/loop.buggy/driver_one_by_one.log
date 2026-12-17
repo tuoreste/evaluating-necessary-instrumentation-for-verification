@@ -1,0 +1,13 @@
+Errors found with full instrumentation: 2
+Baseline error sites: loop.buggy.c:22, loop.buggy.c:26
+ID 0 W main source line 0 static flag=0 -> not needed
+ID 1 W main source line 0 static flag=0 -> not needed
+ID 2 W main source line 12 static flag=0 -> not needed
+ID 3 W main source line 12 static flag=0 -> not needed
+ID 4 R main source line 19 static flag=0 -> not needed
+ID 5 W main source line 20 static flag=0 -> not needed
+ID 6 W main source line 22 static flag=1 -> NEEDED
+ID 7 R main source line 24 static flag=0 -> not needed
+ID 8 R main source line 26 static flag=1 -> NEEDED
+ID 9 R main source line 31 static flag=0 -> not needed
+Result: 2 of 10 memory callbacks needed.

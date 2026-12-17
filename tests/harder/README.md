@@ -44,15 +44,31 @@ done
 ```
 Expected: the buggy programs list every error line from the tables above (each report can also name the MPI call's line); the correct twins list nothing.
 
-## Result with full instrumentation
+## Result with full instrumentation (17 Dec)
 
 | Program | Errors in the code | Found by CoVer | Reported lines |
 |---|---|---|---|
-| `loop.buggy` | 2 | <…> | <…> |
-| `loop.correct` | 0 | <…> | <…> |
-| `helper.buggy` | 2 | <…> | <…> |
-| `helper.correct` | 0 | <…> | <…> |
-| `waitall-test.buggy` | 3 | <…> | <…> |
-| `waitall-test.correct` | 0 | <…> | <…> |
+| `loop.buggy` | 2 | **2** | 22, 26 (+ MPI calls 21, 25) |
+| `loop.correct` | 0 | 0 | – |
+| `helper.buggy` | 2 | **2** | 9, 13 (+ MPI calls 25, 29) |
+| `helper.correct` | 0 | 0 | – |
+| `waitall-test.buggy` | 3 | **3** | 22, 30, 31 (+ MPI calls 21, 28, 29) |
+| `waitall-test.correct` | 0 | 0 | – |
+
+CoVer finds every error, and the correct twins have no false reports. `MPI_Test` and `MPI_Waitall` are handled like `MPI_Wait`.
+
+## Removal experiments (driver, memory callbacks)
+
+| Test | Memory callbacks | Needed | Needed callbacks (ID: line, function, static flag) |
+|---|---|---|---|
+| `loop.buggy` | 10 | 2 | 6: 22, `main`, 1 · 8: 26, `main`, 1 |
+| `helper.buggy` | 9 | 2 | 0: 9, `update`, **0** · 1: 13, `peek`, **0** |
+| `waitall-test.buggy` | 15 | 3 | 8: 22, `main`, 1 · 11: 30, `main`, 1 · 12: 31, `main`, 1 |
+
+Logs: `results/<test>.buggy/driver_one_by_one.log`, random results: `results/<test>.buggy/random.csv` (20 seeds per count).
+
+- **loop:** the loop doesn't change anything. One callback per racing line is needed, the same as without a loop.
+- **waitall-test:** one needed callback per error, as in `three-buffers`.
+- **helper:** the needed callbacks are in the helper functions, and both have **static flag 0**: CoVer's static analysis didn't mark them as risky, only the runtime check finds the races. With `filtered` instrumentation, these errors are missed (checked 17 Dec: `filtered` reports nothing for `helper.buggy`, but still finds the errors in `loop` and `waitall-test`).
 
 If CoVer misses an error even with full instrumentation, the test stays and the miss is written down here (like `one-buffer` in `multi-error/`).
