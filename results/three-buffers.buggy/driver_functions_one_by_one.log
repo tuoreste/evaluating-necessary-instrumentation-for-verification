@@ -1,0 +1,13 @@
+Callbacks: function (whitelisted functions are never removed)
+Errors found with full instrumentation: 3
+Baseline error sites: three-buffers.buggy.c:19, three-buffers.buggy.c:25, three-buffers.buggy.c:27
+ID 0 CoVer_AllocStack main source line 0 static flag=0 -> not needed
+ID 1 MPI_Init main source line 14 static flag=0 -> not needed (new reports at three-buffers.buggy.c:15, three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 2 MPI_Comm_rank main source line 15 static flag=0 -> not needed (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 3 MPI_Isend main source line 18 static flag=1 -> NEEDED (new reports at three-buffers.buggy.c:20, three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 4 MPI_Isend main source line 20 static flag=1 -> not needed (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 5 MPI_Irecv main source line 24 static flag=1 -> NEEDED (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 6 MPI_Irecv main source line 26 static flag=1 -> NEEDED (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28, three-buffers.buggy.c:33)
+ID 7 MPI_Finalize main source line 33 static flag=0 -> not needed (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28)
+ID 8 CoVer_FreeStack main source line 34 static flag=0 -> not needed (new reports at three-buffers.buggy.c:21, three-buffers.buggy.c:28)
+Result: 3 of 9 function callbacks needed.

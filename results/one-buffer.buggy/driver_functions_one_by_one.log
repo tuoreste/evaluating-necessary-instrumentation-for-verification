@@ -1,0 +1,11 @@
+Callbacks: function (whitelisted functions are never removed)
+Errors found with full instrumentation: 1
+Baseline error sites: one-buffer.buggy.c:23
+ID 0 CoVer_AllocStack main source line 0 static flag=0 -> not needed (new reports at one-buffer.buggy.c:20)
+ID 1 MPI_Init main source line 15 static flag=0 -> not needed (new reports at one-buffer.buggy.c:16, one-buffer.buggy.c:20, one-buffer.buggy.c:26, one-buffer.buggy.c:30)
+ID 2 MPI_Comm_rank main source line 16 static flag=0 -> not needed (new reports at one-buffer.buggy.c:20, one-buffer.buggy.c:26, one-buffer.buggy.c:30)
+ID 3 MPI_Send main source line 20 static flag=0 -> not needed (new reports at one-buffer.buggy.c:26, one-buffer.buggy.c:30)
+ID 4 MPI_Irecv main source line 22 static flag=1 -> NEEDED (new reports at one-buffer.buggy.c:26, one-buffer.buggy.c:30)
+ID 5 MPI_Finalize main source line 30 static flag=0 -> not needed (new reports at one-buffer.buggy.c:26)
+ID 6 CoVer_FreeStack main source line 31 static flag=0 -> not needed (new reports at one-buffer.buggy.c:26)
+Result: 1 of 7 function callbacks needed.
