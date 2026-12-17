@@ -34,5 +34,24 @@ python3 scripts/driver.py "$work/full.ll" --mode random
 
 - **One-by-one (default)** tries removing one more callback on each run. It accepts a removal only if CoVer still reports every marked error found with full instrumentation. It writes the decisions to `driver_one_by_one.log`.
 - **Random** tries 20 seeds for each removal count, from zero to all memory callbacks. It prints the average number of baseline errors still found at each count and saves the individual trials in `random.csv`.
+- **Function callbacks** (`--callbacks function`): the same two modes for CoVer's function callbacks. "Removing" one turns it back into a direct MPI call (see `pass/README.md`). Functions in the whitelist (`--whitelist`, default `results/whitelist.txt`, from #44) are never removed. Results go to `driver_functions_one_by_one.log` and `random_functions.csv`. Reports at lines that full instrumentation didn't report (e.g. `Unmatched Wait`) count as **new reports**: shown as `(new reports at …)` in the log and in the `new_reports` column.
 
 Both outputs are saved beside the input `full.ll`.
+
+### Test function callback removal
+
+Run `make pass` on the host. Then enter `make shell` and run the following
+from `/workspace`. Generating fresh IR inside the container gives it the
+same target architecture as the MPI linker on both ARM64 and x86-64.
+
+```bash
+work=$(mktemp -d)
+scripts/cover/cover_ir.sh \
+  tests/data-race-read/irecv-read-before-wait.buggy.c "$work" full &&
+python3 -B scripts/driver.py "$work/full.ll" --callbacks function
+```
+
+Expect `Result: 1 of 7 function callbacks needed.` The driver keeps the
+`MPI_Irecv` callback at line 17 and writes the decisions to
+`$work/driver_functions_one_by_one.log`.
+

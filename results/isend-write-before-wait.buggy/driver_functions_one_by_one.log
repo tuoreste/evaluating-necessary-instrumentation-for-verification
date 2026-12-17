@@ -1,0 +1,11 @@
+Callbacks: function (whitelisted functions are never removed)
+Errors found with full instrumentation: 1
+Baseline error sites: isend-write-before-wait.buggy.c:16
+ID 0 CoVer_AllocStack main source line 0 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:19)
+ID 1 MPI_Init main source line 8 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:10, isend-write-before-wait.buggy.c:17, isend-write-before-wait.buggy.c:19, isend-write-before-wait.buggy.c:23)
+ID 2 MPI_Comm_rank main source line 10 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:17, isend-write-before-wait.buggy.c:19, isend-write-before-wait.buggy.c:23)
+ID 3 MPI_Isend main source line 15 static flag=1 -> NEEDED (new reports at isend-write-before-wait.buggy.c:17, isend-write-before-wait.buggy.c:19, isend-write-before-wait.buggy.c:23)
+ID 4 MPI_Recv main source line 19 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:17, isend-write-before-wait.buggy.c:23)
+ID 5 MPI_Finalize main source line 23 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:17)
+ID 6 CoVer_FreeStack main source line 24 static flag=0 -> not needed (new reports at isend-write-before-wait.buggy.c:17)
+Result: 1 of 7 function callbacks needed.

@@ -1,0 +1,11 @@
+Callbacks: function (whitelisted functions are never removed)
+Errors found with full instrumentation: 1
+Baseline error sites: irecv-read-before-wait.buggy.c:18
+ID 0 CoVer_AllocStack main source line 0 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:14)
+ID 1 MPI_Init main source line 8 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:10, irecv-read-before-wait.buggy.c:14, irecv-read-before-wait.buggy.c:19, irecv-read-before-wait.buggy.c:22)
+ID 2 MPI_Comm_rank main source line 10 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:14, irecv-read-before-wait.buggy.c:19, irecv-read-before-wait.buggy.c:22)
+ID 3 MPI_Send main source line 14 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:19, irecv-read-before-wait.buggy.c:22)
+ID 4 MPI_Irecv main source line 17 static flag=1 -> NEEDED (new reports at irecv-read-before-wait.buggy.c:19, irecv-read-before-wait.buggy.c:22)
+ID 5 MPI_Finalize main source line 22 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:19)
+ID 6 CoVer_FreeStack main source line 23 static flag=0 -> not needed (new reports at irecv-read-before-wait.buggy.c:19)
+Result: 1 of 7 function callbacks needed.
