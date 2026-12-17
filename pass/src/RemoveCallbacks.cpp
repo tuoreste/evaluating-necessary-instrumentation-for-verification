@@ -69,7 +69,7 @@ namespace {
         // Operand 0 is the static flag. Operand 1 is the original function.
         return dyn_cast<Function>(callback.getArgOperand(1)->stripPointerCasts());
     }
-    
+
     bool decodeFunctionCallback(CallBase &callback, Function &target,
                                 SmallVectorImpl<Value *> &arguments) {
         if ((!isa<CallInst>(callback) && !isa<InvokeInst>(callback)) ||
