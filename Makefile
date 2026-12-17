@@ -17,7 +17,11 @@ LULESH_BUILD ?= https://github.com/LLNL/LULESH.git
 LULESH_BUILD_DIR ?= /tmp/lulesh-build
 COVER_PREFIX ?= /opt/cover
 
-.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline lulesh-timing
+COVERLANG_REPO := CoVerLang
+COVERLANG_URL ?= https://github.com/tudasc/CoVerLang.git
+COVERLANG_REV ?= 57ed46f
+
+.PHONY: help check start sources deps build cover-source bugbench-source errors shell pass clean clean-all demo-driver demo-own-tests demo-bugbench lulesh-source lulesh-build lulesh-ir lulesh-cover lulesh-baseline lulesh-timing coverlang-parser
 
 BUILD_JOBS ?= 1
 
@@ -245,3 +249,14 @@ demo-bugbench:
 			python3 -B scripts/bugbench/run_cover.py "$$bench/$$src" "$$work/run/$$src"; \
 		done; \
 	fi
+
+coverlang-parser:
+	@test -d "$(EXTERNAL_DIR)/$(COVERLANG_REPO)" || { \
+		echo "CoVerLang missing. Clone with:"; \
+		echo "git clone $(COVERLANG_URL) $(EXTERNAL_DIR)/$(COVERLANG_REPO) && git -C $(EXTERNAL_DIR)/$(COVERLANG_REPO) checkout $(COVERLANG_REV)"; \
+		exit 1; }
+	java -jar "$(EXTERNAL_DIR)/$(COVERLANG_REPO)/Externals/antlr-4.13.2-complete.jar" \
+		-Dlanguage=Python3 -visitor -no-listener -Xexact-output-dir -o scripts/cover/coverlang \
+		"$(EXTERNAL_DIR)/$(COVERLANG_REPO)/Grammars/ContractLexer.g4" \
+		"$(EXTERNAL_DIR)/$(COVERLANG_REPO)/Grammars/ContractParser.g4"
+	rm -f scripts/cover/coverlang/*.interp scripts/cover/coverlang/*.tokens
