@@ -1,7 +1,7 @@
-; ModuleID = '/tmp/cover-ir-hxvqbjf3/input.bc'
+; ModuleID = '/tmp/cover-ir-u9zfdg3k/input.bc'
 source_filename = "/workspace/tests/harder/loop.buggy.c"
-target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+target triple = "aarch64-unknown-linux-gnu"
 
 %struct.ContractValuePair = type { ptr, ptr }
 %struct.ompi_predefined_request_t = type opaque
@@ -441,8 +441,8 @@ declare extern_weak void @PPDCV_MemWCallback(i1, ptr) #2
 ; Function Attrs: nocallback nounwind willreturn
 declare extern_weak void @PPDCV_Initialize(ptr, ptr, ptr) #2
 
-attributes #0 = { nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #1 = { "frame-pointer"="all" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #0 = { nounwind uwtable "frame-pointer"="non-leaf-no-reserve" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="generic" "target-features"="+fp-armv8,+neon,+outline-atomics,+v8a,-fmv" }
+attributes #1 = { "frame-pointer"="non-leaf-no-reserve" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="generic" "target-features"="+fp-armv8,+neon,+outline-atomics,+v8a,-fmv" }
 attributes #2 = { nocallback nounwind willreturn }
 attributes #3 = { nocallback nofree nosync nounwind willreturn memory(none) }
 attributes #4 = { nocallback nofree nosync nounwind willreturn }
@@ -455,7 +455,7 @@ attributes #4 = { nocallback nofree nosync nounwind willreturn }
 !1 = distinct !DIGlobalVariable(scope: null, file: !2, line: 14, type: !3, isLocal: true, isDefinition: true)
 !2 = !DIFile(filename: "/opt/cover/include/mpi_contracts.h", directory: "", checksumkind: CSK_MD5, checksum: "08913dc333b91cf984a3d7265c2b680c")
 !3 = !DICompositeType(tag: DW_TAG_array_type, baseType: !4, size: 40, elements: !5)
-!4 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
+!4 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_unsigned_char)
 !5 = !{!6}
 !6 = !DISubrange(count: 5)
 !7 = !DIGlobalVariableExpression(var: !8, expr: !DIExpression())
@@ -465,7 +465,7 @@ attributes #4 = { nocallback nofree nosync nounwind willreturn }
 !11 = !{!12, !13, !17, !20}
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "MPI_Comm", file: !14, line: 468, baseType: !15)
-!14 = !DIFile(filename: "/usr/include/mpi.h", directory: "", checksumkind: CSK_MD5, checksum: "b5e12a4bb1dbf2cbd955d4636e6e9b89")
+!14 = !DIFile(filename: "/usr/include/mpi.h", directory: "", checksumkind: CSK_MD5, checksum: "52c10443e0a305fe9a95e0e7ea6d4ff0")
 !15 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !16, size: 64)
 !16 = !DICompositeType(tag: DW_TAG_structure_type, name: "ompi_communicator_t", file: !14, line: 468, flags: DIFlagFwdDecl)
 !17 = !DIDerivedType(tag: DW_TAG_typedef, name: "MPI_Datatype", file: !14, line: 469, baseType: !18)
@@ -576,7 +576,7 @@ attributes #4 = { nocallback nofree nosync nounwind willreturn }
 !122 = !{i32 1, !"wchar_size", i32 4}
 !123 = !{i32 8, !"PIC Level", i32 2}
 !124 = !{i32 7, !"uwtable", i32 2}
-!125 = !{i32 7, !"frame-pointer", i32 2}
+!125 = !{i32 7, !"frame-pointer", i32 4}
 !126 = !{!"Ubuntu clang version 22.1.8 (++20260714015917+ca7933e47d3a-1~exp1~20260714135927.17)"}
 !127 = distinct !DISubprogram(name: "main", scope: !116, file: !116, line: 10, type: !128, scopeLine: 10, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !9, retainedNodes: !132)
 !128 = !DISubroutineType(types: !129)

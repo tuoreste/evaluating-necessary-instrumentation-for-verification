@@ -72,3 +72,27 @@ Logs: `results/<test>.buggy/driver_one_by_one.log`, random results: `results/<te
 - **helper:** the needed callbacks are in the helper functions, and both have **static flag 0**: CoVer's static analysis didn't mark them as risky, only the runtime check finds the races. With `filtered` instrumentation, these errors are missed (checked 17 Dec: `filtered` reports nothing for `helper.buggy`, but still finds the errors in `loop` and `waitall-test`).
 
 If CoVer misses an error even with full instrumentation, the test stays and the miss is written down here (like `one-buffer` in `multi-error/`).
+
+ARM64:
+
+<!-- run all the 6programs -->
+work=$(mktemp -d)
+
+for test in loop helper waitall-test; do
+  for variant in buggy correct; do
+    name="$test.$variant"
+    out="$work/$name"
+
+    scripts/cover/cover_ir.sh "tests/harder/$name.c" "$out" full >/dev/null &&
+    (cd "$out" && mpiexec --allow-run-as-root -n 2 ./full.exe) \
+      >"$out/runtime.log" 2>&1 || break 2
+
+    echo "=== $name"
+    grep -E 'Contract violation detected|Reference:' "$out/runtime.log" | sort -u
+  done
+done
+
+<!-- the callbacks driver -->
+for test in loop helper waitall-test; do
+  python3 -B scripts/driver.py "$work/$test.buggy/full.ll" || break
+done

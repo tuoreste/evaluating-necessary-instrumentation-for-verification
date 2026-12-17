@@ -1,5 +1,5 @@
-Running Contract Manager on Module: /tmp/cover-ir-m3ae76yu/input.bc
-CoVer: Parsed contracts after 0.002589772s
+Running Contract Manager on Module: /tmp/cover-ir-o_npbnil/input.bc
+CoVer: Parsed contracts after 0.001085417s
 ## Contract violation detected! ##
 --> Function: MPI_Isend
 --> Contract: CONTRACT{PRE { call_tag!(mpi_init) MSG "Missing Initialization call", param!(5:^=MPI_COMM_WORLD,!=NULL,!=MPI_COMM_NULL) MSG "Communicator is invalid", param!(0:!=NULL,!=MPI_IN_PLACE,!=MPI_BOTTOM) MSG "Parameter is null, MPI_IN_PLACE, or MPI_BOTTOM", alloc!(0) MSG "Buffer is not allocated", param!(4:!=MPI_ANY_TAG,>=0) MSG "Tag is invalid" } POST { call_tag!(mpi_exit) MSG "Missing Finalization call", (no! (call_tag!(request_gen,$:6)) until! (call_tag!(req_complete,$:6)) | no! (call_tag!(request_gen,$:6)) until! (call_tag!(req_complete_noidx))) MSG "Double Request Use", (call_tag!(req_complete,$:6) | call_tag!(req_complete_noidx)) MSG "Request Leak", (no! (write!(*0)) until! (call_tag!(req_complete,$:6)) | no! (write!(*0)) until! (call_tag!(req_complete_noidx))) MSG "Local Data Race - Local write", (no! (call_tag!(buf_write,$:0)) until! (call_tag!(req_complete,$:6)) | no! (call_tag!(buf_write,$:0)) until! (call_tag!(req_complete_noidx))) MSG "Local Data Race - Local write by call" } TAGS { request_gen(6), buf_read(0), type_use(2) }}
@@ -35,5 +35,5 @@ CoVer: Parsed contracts after 0.002589772s
         Error Info for child: no!(call_tag!(request_gen,$:6))until!(call_tag!(req_complete_noidx))
         Found call to MPI_Irecv at /workspace/tests/harder/waitall-test.correct.c:24:9 which is in conflict with MPI_Irecv at /workspace/tests/harder/waitall-test.correct.c:23:9 before release
 
-CoVer: Total Tool Runtime 0.006060s
+CoVer: Total Tool Runtime 0.005170s
 
