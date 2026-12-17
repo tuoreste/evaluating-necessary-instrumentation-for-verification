@@ -13,10 +13,11 @@
 
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Operator.h"
 
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugLoc.h"
-
 #include <vector>
 #include <set>
 #include <string>
@@ -31,10 +32,152 @@ using namespace llvm;
 
 // namespace to avoid linkage clash with other plugins
 namespace {
+    static cl::opt<std::string> CallbackMode(
+        "callbacks",
+        cl::desc("Choose memory or function callbacks"),
+        cl::value_desc("memory|function"),
+        cl::init("memory")
+    );
+
+    static cl::opt<std::string> Whitelist(
+        "whitelist",
+        cl::desc("File of protected function names, one per line"),
+        cl::value_desc("file"),
+        cl::init("")
+    );
+
+    std::set<std::string> readWhitelist(StringRef path) {
+        auto buffer = MemoryBuffer::getFile(path, /*IsText=*/true);
+        if (!buffer) {
+            reportFatalUsageError("RemoveCallbacks: cannot open whitelist " +
+                                Twine(path) + ": " + buffer.getError().message());
+        }
+
+        std::set<std::string> names;
+        SmallVector<StringRef, 32> lines;
+        (*buffer)->getBuffer().split(lines, '\n');
+
+        for (StringRef line : lines) {
+            line = line.trim();
+            if (!line.empty()) names.insert(line.str());
+        }
+        return names;
+    }
+    Function *getWrappedFunction(CallBase &callback) {
+        if (callback.arg_size() < 4) return nullptr;
+
+        // Operand 0 is the static flag. Operand 1 is the original function.
+        return dyn_cast<Function>(callback.getArgOperand(1)->stripPointerCasts());
+    }
+
+    bool decodeFunctionCallback(CallBase &callback, Function &target,
+                                SmallVectorImpl<Value *> &arguments) {
+        if ((!isa<CallInst>(callback) && !isa<InvokeInst>(callback)) ||
+            callback.hasOperandBundles() || target.isVarArg()) {
+            return false;
+        }
+
+        FunctionType *signature = target.getFunctionType();
+        unsigned count = signature->getNumParams();
+        auto *encodedCount = dyn_cast<ConstantInt>(callback.getArgOperand(3));
+        if (!encodedCount || !encodedCount->equalsInt(count) ||
+            callback.arg_size() != 4 + 2 * count) {
+            return false;
+        }
+
+        for (unsigned index = 0; index < count; ++index) {
+            Type *type = signature->getParamType(index);
+            // Each argument is encoded as (size, value); the first value is at index 5.
+            Value *value = callback.getArgOperand(5 + 2 * index);
+            if (value->getType() != type && (type->isIntegerTy() || type->isDoubleTy())) {
+                auto *cast = dyn_cast<Operator>(value);
+                if (cast && cast->getOpcode() == Instruction::IntToPtr) {
+                    value = cast->getOperand(0);
+                    if (type->isDoubleTy()) {
+                        auto *bits = dyn_cast<Operator>(value);
+                        if (!bits || bits->getOpcode() != Instruction::BitCast) return false;
+                        value = bits->getOperand(0);
+                    }
+                } else if (isa<ConstantPointerNull>(value) && type->isIntegerTy()) {
+                    value = ConstantInt::get(type, 0);
+                }
+            }
+            if (value->getType() != type) return false;
+            arguments.push_back(value);
+        }
+
+        Type *resultType = signature->getReturnType();
+        if (resultType->isVoidTy()) return callback.use_empty();
+        if (resultType == callback.getType()) return true;
+        if (!resultType->isIntegerTy() && !resultType->isDoubleTy()) return false;
+        for (User *user : callback.users()) {
+            auto *bits = dyn_cast<PtrToIntInst>(user);
+            if (!bits) return false;
+            if (resultType->isDoubleTy()) {
+                if (!bits->getType()->isIntegerTy(64)) return false;
+                for (User *bitUser : bits->users()) {
+                    auto *cast = dyn_cast<BitCastInst>(bitUser);
+                    if (!cast || cast->getType() != resultType) return false;
+                }
+            } else if (bits->getType() != resultType) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void restoreFunctionCall(CallBase &callback) {
+        Function *target = getWrappedFunction(callback);
+        SmallVector<Value *, 8> arguments;
+        if (!target || !decodeFunctionCallback(callback, *target, arguments)) {
+            reportFatalUsageError("RemoveCallbacks: unsupported function callback");
+        }
+
+        IRBuilder<> builder(&callback);
+        CallBase *direct;
+        if (auto *invoke = dyn_cast<InvokeInst>(&callback)) {
+            direct = builder.CreateInvoke(target, invoke->getNormalDest(),
+                                          invoke->getUnwindDest(), arguments);
+        } else {
+            direct = builder.CreateCall(target, arguments);
+        }
+        direct->setDebugLoc(callback.getDebugLoc());
+        direct->setCallingConv(target->getCallingConv());
+
+        // Preserve the target's return and parameter ABI attributes.
+        AttributeList attributes = target->getAttributes();
+        SmallVector<AttributeSet, 8> parameterAttributes;
+        for (unsigned index = 0; index < arguments.size(); ++index) {
+            parameterAttributes.push_back(attributes.getParamAttrs(index));
+        }
+        direct->setAttributes(AttributeList::get(
+            callback.getContext(), AttributeSet(), attributes.getRetAttrs(),
+            parameterAttributes));
+
+        if (direct->getType() == callback.getType()) {
+            callback.replaceAllUsesWith(direct);
+        } else {
+            // Redirect uses past the casts that unpack CoVer's pointer return.
+            while (!callback.use_empty()) {
+                auto *bits = cast<PtrToIntInst>(*callback.user_begin());
+                if (direct->getType()->isDoubleTy()) {
+                    while (!bits->use_empty()) {
+                        auto *value = cast<BitCastInst>(*bits->user_begin());
+                        value->replaceAllUsesWith(direct);
+                        value->eraseFromParent();
+                    }
+                } else {
+                    bits->replaceAllUsesWith(direct);
+                }
+                bits->eraseFromParent();
+            }
+        }
+        callback.eraseFromParent();
+    }
+
     // Register -list-out=<file> as an opt command-line option.
     // The pass uses this path to write the callback list in the agreed CSV format.
-    static cl::opt<std::string> ListOut(
-        "list-out",
+    static cl::opt<std::string> ListOut(        "list-out",
         cl::desc("Write the memory callback list to a CSV file"),
         cl::value_desc("file"),
         cl::init("")
@@ -123,31 +266,52 @@ namespace {
                 reportFatalUsageError("RemoveCallbacks: -removed-out requires -remove-fraction and a file path");
             }
 
-            std::vector<CallInst *> callbacks;
+            const auto &mode = CallbackMode.getValue();
+            if (mode != "memory" && mode != "function") {
+                reportFatalUsageError("RemoveCallbacks: -callbacks must be memory or function");
+            }
 
+            const bool functionMode = mode == "function";
+            if (functionMode && (randomMode || RemoveIds.getNumOccurrences() > 0) &&
+                Whitelist.empty()) {
+                reportFatalUsageError("RemoveCallbacks: function removal requires -whitelist");
+            }
+
+            std::set<std::string> protectedFunctions;            if (Whitelist.getNumOccurrences() > 0) {
+                if (!functionMode || Whitelist.empty()) {
+                    reportFatalUsageError(
+                        "RemoveCallbacks: -whitelist requires -callbacks=function and a file path");
+                }
+                protectedFunctions = readWhitelist(Whitelist.getValue());
+            }
+            std::vector<CallBase *> callbacks;
             for (Function &F : M) {
-                if (F.isDeclaration()) continue;
-
                 for (BasicBlock &BB : F) {
                     for (Instruction &I : BB) {
-                        auto *CI = dyn_cast<CallInst>(&I);
-                        
-                        if (!CI) continue;
-
-                        Function *callee = CI->getCalledFunction();
-                        
+                        auto *call = dyn_cast<CallBase>(&I);
+                        Function *callee = call ? call->getCalledFunction() : nullptr;
                         if (!callee) continue;
 
                         StringRef name = callee->getName();
-
-                        if (name == "PPDCV_MemRCallback" || name == "PPDCV_MemWCallback") {
-                            callbacks.push_back(CI);
+                        if (functionMode) {
+                            Function *target = name == "PPDCV_FunctionCallback" ? getWrappedFunction(*call) : nullptr;
+                            if (target && protectedFunctions.count(target->getName().str()) == 0) {
+                                SmallVector<Value *, 8> arguments;
+                                if (decodeFunctionCallback(*call, *target, arguments)) {
+                                    callbacks.push_back(call);
+                                } else {
+                                    errs() << "RemoveCallbacks: unsupported callback for "
+                                           << target->getName() << ", skipped\n";
+                                }
+                            }
+                        } else if (isa<CallInst>(call) &&
+                                (name == "PPDCV_MemRCallback" || name == "PPDCV_MemWCallback")) {                            callbacks.push_back(call);
                         }
                     }
                 }
             }
 
-            errs() << "RemoveCallbacks: found " << callbacks.size() << " memory callbacks\n";
+            errs() << "RemoveCallbacks: found " << callbacks.size() << ' ' << mode << " callbacks\n";
 
             if (!ListOut.empty()) {
             std::error_code error;
@@ -164,10 +328,10 @@ namespace {
                 reportFatalUsageError("RemoveCallbacks: cannot open " + Twine(ListOut.getValue()) + ": " + error.message());
             }
 
-            output << "id,kind,function,line,static_flag\n";
+            output << (functionMode ? "id,function,mpi_call,line,static_flag\n" : "id,kind,function,line,static_flag\n");
 
             for (size_t id = 0; id < callbacks.size(); ++id) {
-                CallInst *CI = callbacks[id];
+                CallBase *CI = callbacks[id];
                 Function *callee = CI->getCalledFunction();
 
                 StringRef kind = callee->getName() == "PPDCV_MemRCallback" ? "R" : "W";
@@ -180,7 +344,13 @@ namespace {
                 auto *flag = dyn_cast<ConstantInt>(CI->getArgOperand(0));
                 unsigned staticFlag = flag && flag->isOne() ? 1 : 0;
 
-                output << id << "," << kind << "," << functionName << "," << sourceLine << "," << staticFlag << "\n";
+                output << id << ',';
+                if (functionMode) {
+                    output << functionName << ',' << getWrappedFunction(*CI)->getName();
+                } else {
+                    output << kind << ',' << functionName;
+                }
+                output << ',' << sourceLine << ',' << staticFlag << '\n';
             }
             errs() << "RemoveCallbacks: wrote " << ListOut.getValue() << "\n";
             }
@@ -200,9 +370,7 @@ namespace {
                 std::mt19937 generator(RandomSeed.getValue());
                 std::shuffle(idsToRemove.begin(), idsToRemove.end(), generator);
 
-                const size_t count = fraction == 1.0
-                    ? callbacks.size()
-                    : static_cast<size_t>(fraction * callbacks.size());
+                const size_t count = fraction == 1.0 ? callbacks.size() : static_cast<size_t>(fraction * callbacks.size());
                 idsToRemove.resize(count);
             } else {
                 const auto ids = readRemoveIds(RemoveIds.getValue());
@@ -213,14 +381,16 @@ namespace {
             for (size_t id : idsToRemove) {
                 if (id >= callbacks.size()) {
                     errs() << "RemoveCallbacks: warning: ID " << id << " does not exist (this IR has "
-                           << callbacks.size() << " memory callbacks), skipped\n";
+                           << callbacks.size() << ' ' << mode << " callbacks), skipped\n";
                     continue;
                 }
-                // The callbacks return void and nothing uses them, so they can be erased directly.
-                callbacks[id]->eraseFromParent();
+                if (functionMode) {
+                    restoreFunctionCall(*callbacks[id]);
+                } else {
+                    callbacks[id]->eraseFromParent();
+                }
                 ++removed;
             }
-
             if (!RemovedOut.empty()) {
                 std::error_code error;
                 raw_fd_ostream output(RemovedOut.getValue(), error, sys::fs::OF_Text);
@@ -233,11 +403,10 @@ namespace {
                 }
             }
 
-            errs() << "RemoveCallbacks: removed " << removed << " of " << callbacks.size() << " memory callbacks\n";
+            errs() << "RemoveCallbacks: removed " << removed << " of " << callbacks.size() << ' ' << mode << " callbacks\n";
 
             // The IR changed, so analyses computed before this pass are no longer valid.
-            return removed > 0 ? PreservedAnalyses::none() : PreservedAnalyses::all();
-        }
+            return removed > 0 ? PreservedAnalyses::none() : PreservedAnalyses::all();        }
     };
 }
 
