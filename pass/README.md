@@ -1,12 +1,12 @@
 # RemoveCallbacks LLVM pass
 
-This LLVM module pass works on CoVer's memory-read and memory-write callbacks (`PPDCV_MemRCallback` / `PPDCV_MemWCallback`) in an instrumented `full.ll`.
+This LLVM pass works on CoVer callbacks in an instrumented `full.ll`.
+`-callbacks=memory` is the default and selects memory reads and writes.
+`-callbacks=function` selects calls wrapped by `PPDCV_FunctionCallback`.
 
-- **List mode** (`-list-out`): writes every callback with its ID to a CSV file. Does not change the IR.
-- **Remove mode** (`-remove-ids`): deletes the callbacks whose IDs are in a file and writes the reduced IR.
-- **Random removal** (`-remove-fraction`, `-seed`): shuffles the memory callback IDs and removes the requested share. Use `-removed-out` to save the selected IDs for replay.
-
-Function callbacks (`PPDCV_FunctionCallback`) are never touched.
+- **List mode** (`-list-out`) writes eligible callback IDs to a CSV.
+- **Remove mode** (`-remove-ids`) deletes selected memory callbacks or restores the original direct calls for selected function callbacks.
+- **Random mode** (`-remove-fraction`, `-seed`) shuffles the eligible IDs and selects a fraction. `-removed-out` saves the selected IDs for replay.
 
 ## Build
 
@@ -139,3 +139,54 @@ cmp "$test_dir/reduced.ll" "$test_dir/replayed.ll"
 - Fraction `0` removed zero callbacks and wrote an empty ID file. Fraction `1`
   removed all seven memory callbacks and wrote seven IDs.
 - Replaying the saved IDs produced identical reduced IR. `cmp` printed nothing.
+
+## Function callbacks and the whitelist
+
+Use `-callbacks=function` to list or remove function callbacks.
+Function removal requires `-whitelist=<file>`. The whitelist contains one
+protected function name per line. Use [the project whitelist](../results/whitelist.txt)
+to protect completion calls such as `MPI_Wait`.
+
+The function CSV has the columns `id,function,mpi_call,line,static_flag`.
+`function` is the containing function, and `mpi_call` is the original target.
+Protected callbacks and unsupported call forms stay wrapped and receive no ID.
+Use the same `full.ll`, callback mode, and whitelist when replaying IDs.
+
+After `make pass` on the host, run the following inside `make shell`.
+Generate the IR inside the container so it matches the architecture used for linking.
+
+```bash
+demo=$(mktemp -d)
+scripts/cover/cover_ir.sh \
+  tests/data-race-read/irecv-read-before-wait.buggy.c "$demo" full
+
+opts=(-load-pass-plugin=pass/build/RemoveCallbacks.so -passes=removecallbacks
+      -verify-each -callbacks=function -whitelist=results/whitelist.txt)
+ir="$demo/full.ll"
+
+opt "${opts[@]}" -list-out="$demo/functions.csv" -disable-output "$ir"
+cat "$demo/functions.csv"
+
+awk -F, '$3 == "MPI_Irecv" {print $1}' "$demo/functions.csv" > "$demo/remove.ids"
+opt "${opts[@]}" -remove-ids="$demo/remove.ids" -S "$ir" -o "$demo/reduced.ll"
+scripts/cover/link_ir.sh "$demo/reduced.ll" "$demo/reduced.exe"
+(cd "$demo" && mpiexec --allow-run-as-root -n 2 ./reduced.exe)
+```
+
+The list has seven eligible callbacks and excludes `MPI_Wait`. The program
+still calls `MPI_Irecv` directly and completes. CoVer can report `Unmatched Wait`
+because it still sees the wait but no longer sees the event that created the request.
+
+To verify random removal and replay, run:
+
+```bash
+opt "${opts[@]}" -remove-fraction=1 -seed=42 \
+  -removed-out="$demo/random.ids" -S "$ir" -o "$demo/random.ll"
+opt "${opts[@]}" -remove-ids="$demo/random.ids" \
+  -S "$ir" -o "$demo/replayed.ll"
+cmp "$demo/random.ll" "$demo/replayed.ll"
+grep -E 'call .*@PPDCV_FunctionCallback.*ptr @MPI_Wait,' "$demo/random.ll"
+```
+
+`cmp` should print nothing. The last command should show the protected
+`MPI_Wait` callback still wrapping the call.
