@@ -38,6 +38,30 @@ namespace {
         cl::init("memory")
     );
 
+    static cl::opt<std::string> Whitelist(
+        "whitelist",
+        cl::desc("File of protected function names, one per line"),
+        cl::value_desc("file"),
+        cl::init("")
+    );
+
+    std::set<std::string> readWhitelist(StringRef path) {
+        auto buffer = MemoryBuffer::getFile(path, /*IsText=*/true);
+        if (!buffer) {
+            reportFatalUsageError("RemoveCallbacks: cannot open whitelist " +
+                                Twine(path) + ": " + buffer.getError().message());
+        }
+
+        std::set<std::string> names;
+        SmallVector<StringRef, 32> lines;
+        (*buffer)->getBuffer().split(lines, '\n');
+
+        for (StringRef line : lines) {
+            line = line.trim();
+            if (!line.empty()) names.insert(line.str());
+        }
+        return names;
+    }
     Function *getWrappedFunction(CallBase &callback) {
         if (callback.arg_size() < 4) return nullptr;
 
@@ -147,6 +171,14 @@ namespace {
                 reportFatalUsageError("RemoveCallbacks: function callbacks support listing only");
             }
 
+            std::set<std::string> protectedFunctions;
+            if (Whitelist.getNumOccurrences() > 0) {
+                if (!functionMode || Whitelist.empty()) {
+                    reportFatalUsageError(
+                        "RemoveCallbacks: -whitelist requires -callbacks=function and a file path");
+                }
+                protectedFunctions = readWhitelist(Whitelist.getValue());
+            }
             std::vector<CallBase *> callbacks;
             for (Function &F : M) {
                 for (BasicBlock &BB : F) {
@@ -157,7 +189,8 @@ namespace {
 
                         StringRef name = callee->getName();
                         if (functionMode) {
-                            if (name == "PPDCV_FunctionCallback" && getWrappedFunction(*call)) {
+                            Function *target = name == "PPDCV_FunctionCallback" ? getWrappedFunction(*call) : nullptr;
+                            if (target && protectedFunctions.count(target->getName().str()) == 0) {
                                 callbacks.push_back(call);
                             }
                         } else if (isa<CallInst>(call) &&
