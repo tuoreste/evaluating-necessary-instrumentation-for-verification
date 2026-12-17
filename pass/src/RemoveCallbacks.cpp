@@ -31,6 +31,20 @@ using namespace llvm;
 
 // namespace to avoid linkage clash with other plugins
 namespace {
+    static cl::opt<std::string> CallbackMode(
+        "callbacks",
+        cl::desc("Choose memory or function callbacks"),
+        cl::value_desc("memory|function"),
+        cl::init("memory")
+    );
+
+    Function *getWrappedFunction(CallBase &callback) {
+        if (callback.arg_size() < 4) return nullptr;
+
+        // Operand 0 is the static flag. Operand 1 is the original function.
+        return dyn_cast<Function>(callback.getArgOperand(1)->stripPointerCasts());
+    }
+    
     // Register -list-out=<file> as an opt command-line option.
     // The pass uses this path to write the callback list in the agreed CSV format.
     static cl::opt<std::string> ListOut(
@@ -123,31 +137,38 @@ namespace {
                 reportFatalUsageError("RemoveCallbacks: -removed-out requires -remove-fraction and a file path");
             }
 
-            std::vector<CallInst *> callbacks;
+            const auto &mode = CallbackMode.getValue();
+            if (mode != "memory" && mode != "function") {
+                reportFatalUsageError("RemoveCallbacks: -callbacks must be memory or function");
+            }
 
+            const bool functionMode = mode == "function";
+            if (functionMode && (randomMode || RemoveIds.getNumOccurrences() > 0)) {
+                reportFatalUsageError("RemoveCallbacks: function callbacks support listing only");
+            }
+
+            std::vector<CallBase *> callbacks;
             for (Function &F : M) {
-                if (F.isDeclaration()) continue;
-
                 for (BasicBlock &BB : F) {
                     for (Instruction &I : BB) {
-                        auto *CI = dyn_cast<CallInst>(&I);
-                        
-                        if (!CI) continue;
-
-                        Function *callee = CI->getCalledFunction();
-                        
+                        auto *call = dyn_cast<CallBase>(&I);
+                        Function *callee = call ? call->getCalledFunction() : nullptr;
                         if (!callee) continue;
 
                         StringRef name = callee->getName();
-
-                        if (name == "PPDCV_MemRCallback" || name == "PPDCV_MemWCallback") {
-                            callbacks.push_back(CI);
+                        if (functionMode) {
+                            if (name == "PPDCV_FunctionCallback" && getWrappedFunction(*call)) {
+                                callbacks.push_back(call);
+                            }
+                        } else if (isa<CallInst>(call) &&
+                                (name == "PPDCV_MemRCallback" || name == "PPDCV_MemWCallback")) {
+                            callbacks.push_back(call);
                         }
                     }
                 }
             }
 
-            errs() << "RemoveCallbacks: found " << callbacks.size() << " memory callbacks\n";
+            errs() << "RemoveCallbacks: found " << callbacks.size() << ' ' << mode << " callbacks\n";
 
             if (!ListOut.empty()) {
             std::error_code error;
@@ -164,10 +185,10 @@ namespace {
                 reportFatalUsageError("RemoveCallbacks: cannot open " + Twine(ListOut.getValue()) + ": " + error.message());
             }
 
-            output << "id,kind,function,line,static_flag\n";
+            output << (functionMode ? "id,function,mpi_call,line,static_flag\n" : "id,kind,function,line,static_flag\n");
 
             for (size_t id = 0; id < callbacks.size(); ++id) {
-                CallInst *CI = callbacks[id];
+                CallBase *CI = callbacks[id];
                 Function *callee = CI->getCalledFunction();
 
                 StringRef kind = callee->getName() == "PPDCV_MemRCallback" ? "R" : "W";
@@ -180,7 +201,13 @@ namespace {
                 auto *flag = dyn_cast<ConstantInt>(CI->getArgOperand(0));
                 unsigned staticFlag = flag && flag->isOne() ? 1 : 0;
 
-                output << id << "," << kind << "," << functionName << "," << sourceLine << "," << staticFlag << "\n";
+                output << id << ',';
+                if (functionMode) {
+                    output << functionName << ',' << getWrappedFunction(*CI)->getName();
+                } else {
+                    output << kind << ',' << functionName;
+                }
+                output << ',' << sourceLine << ',' << staticFlag << '\n';
             }
             errs() << "RemoveCallbacks: wrote " << ListOut.getValue() << "\n";
             }
@@ -200,9 +227,7 @@ namespace {
                 std::mt19937 generator(RandomSeed.getValue());
                 std::shuffle(idsToRemove.begin(), idsToRemove.end(), generator);
 
-                const size_t count = fraction == 1.0
-                    ? callbacks.size()
-                    : static_cast<size_t>(fraction * callbacks.size());
+                const size_t count = fraction == 1.0 ? callbacks.size() : static_cast<size_t>(fraction * callbacks.size());
                 idsToRemove.resize(count);
             } else {
                 const auto ids = readRemoveIds(RemoveIds.getValue());
