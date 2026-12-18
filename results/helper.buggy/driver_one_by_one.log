@@ -1,0 +1,12 @@
+Errors found with full instrumentation: 2
+Baseline error sites: helper.buggy.c:9, helper.buggy.c:13
+ID 0 W update source line 9 static flag=0 -> NEEDED
+ID 1 R peek source line 13 static flag=0 -> NEEDED
+ID 2 W main source line 0 static flag=0 -> not needed
+ID 3 W main source line 0 static flag=0 -> not needed
+ID 4 W main source line 18 static flag=0 -> not needed
+ID 5 W main source line 18 static flag=0 -> not needed
+ID 6 R main source line 24 static flag=0 -> not needed
+ID 7 R main source line 28 static flag=0 -> not needed
+ID 8 R main source line 32 static flag=0 -> not needed
+Result: 2 of 9 memory callbacks needed.
