@@ -233,8 +233,8 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=("one-by-one", "random"), default="one-by-one")
     parser.add_argument("--callbacks", choices=("memory", "function"), default="memory",
                         help="which callbacks to remove (default: memory)")
-    parser.add_argument("--whitelist", type=Path, default=ROOT / "results/whitelist.txt",
-                        help="functions never removed in function mode (default: results/whitelist.txt)")
+    parser.add_argument("--whitelist", type=Path,
+                        help="override the whitelist derived from IR in function mode")
     parser.add_argument("--ranks", type=int, default=2)
     parser.add_argument("--program-args", default="")
     parser.add_argument("--linker", choices=("mpicc", "mpicxx"), default="mpicc")
@@ -257,10 +257,11 @@ if __name__ == "__main__":
 
     CALLBACKS = args.callbacks
     if CALLBACKS == "function":
-        if not args.whitelist.is_file():
-            parser.error(f"Whitelist not found: {args.whitelist}")
-        SELECT = ["-callbacks=function", f"-whitelist={args.whitelist.resolve()}"]
-
+        SELECT = ["-callbacks=function"]
+        if args.whitelist is not None:
+            if not args.whitelist.is_file():
+                parser.error(f"Whitelist not found: {args.whitelist}")
+            SELECT.append(f"-whitelist={args.whitelist.resolve()}")
     full_ll = args.full_ll.resolve()
     options = {
         "ranks": args.ranks,

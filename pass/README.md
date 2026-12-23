@@ -10,6 +10,8 @@ This LLVM pass works on CoVer callbacks in an instrumented `full.ll`.
 
 ## Build
 
+make pass needs CoVerLang checked out at 57ed46f in external/CoVerLang and Ninja in the container.
+
 Run from the host:
 
 ```bash
@@ -143,9 +145,11 @@ cmp "$test_dir/reduced.ll" "$test_dir/replayed.ll"
 ## Function callbacks and the whitelist
 
 Use `-callbacks=function` to list or remove function callbacks.
-Function removal requires `-whitelist=<file>`. The whitelist contains one
-protected function name per line. Use [the project whitelist](../results/whitelist.txt)
-to protect completion calls such as `MPI_Wait`.
+In function mode, the pass derives the whitelist from the CoVer contracts in
+the input IR. `-whitelist-msg="Local Data Race"` is the default message filter.
+Pass `-whitelist-msg=""` to include every message. Use `-whitelist=<file>` to
+override the generated whitelist and `-whitelist-out=<file>` to save the
+effective list.
 
 The function CSV has the columns `id,function,mpi_call,line,static_flag`.
 `function` is the containing function, and `mpi_call` is the original target.
@@ -161,7 +165,7 @@ scripts/cover/cover_ir.sh \
   tests/data-race-read/irecv-read-before-wait.buggy.c "$demo" full
 
 opts=(-load-pass-plugin=pass/build/RemoveCallbacks.so -passes=removecallbacks
-      -verify-each -callbacks=function -whitelist=results/whitelist.txt)
+      -verify-each -callbacks=function)
 ir="$demo/full.ll"
 
 opt "${opts[@]}" -list-out="$demo/functions.csv" -disable-output "$ir"
