@@ -10,6 +10,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Analysis/ValueTracking.h"
 
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
@@ -25,8 +26,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <random>  
+
+#include "ContractTree.hpp"
+
+import ContractDataExtractor;
 
 using namespace llvm;
 
@@ -45,6 +51,90 @@ namespace {
         cl::value_desc("file"),
         cl::init("")
     );
+
+    static cl::opt<std::string> WhitelistOut(
+        "whitelist-out",
+        cl::desc("Write the effective function whitelist to a file"),
+        cl::value_desc("file"),
+        cl::init("")
+    );
+
+    static cl::opt<std::string> WhitelistMessage(
+        "whitelist-msg",
+        cl::desc("Match this text in contract messages (empty matches all)"),
+        cl::init("Local Data Race")
+    );
+
+    // A subformula inherits the closest enclosing MSG unless it has its own.
+    void collectUntilTargets(const ContractTree::ContractFormula &formula, StringRef message,
+                             std::set<std::string> &functions, std::set<std::string> &tags) {
+        if (formula.Message) message = *formula.Message;
+
+        auto *expression = dynamic_cast<const ContractTree::ContractExpression *>(&formula);
+        if (expression && message.contains(WhitelistMessage.getValue())) {
+            auto *release = dynamic_cast<const ContractTree::ReleaseOperation *>(expression->OP.get());
+            if (release) {
+                if (auto *tag = dynamic_cast<const ContractTree::CallTagOperation *>(release->Until.get())) {
+                    tags.insert(tag->Function);
+                } else if (auto *call = dynamic_cast<const ContractTree::CallOperation *>(release->Until.get())) {
+                    functions.insert(call->Function);
+                }
+            }
+        }
+
+        for (const auto &child : formula.Children) {
+            collectUntilTargets(*child, message, functions, tags);
+        }
+    }
+
+    std::set<std::string> buildWhitelist(const Module &module) {
+        const auto *annotations = module.getNamedGlobal("llvm.global.annotations");
+        if (!annotations || !annotations->hasInitializer()) return {};
+
+        std::map<std::string, std::set<std::string>> functionsByTag;
+        std::set<std::string> functions;
+        std::set<std::string> tags;
+
+        for (const Use &entry : annotations->getInitializer()->operands()) {
+            const auto *annotation = dyn_cast<ConstantStruct>(entry.get());
+            if (!annotation || annotation->getNumOperands() < 2) continue;
+
+            const auto *function = dyn_cast<Function>(annotation->getOperand(0)->stripPointerCasts());
+            StringRef text;
+            if (!function || !getConstantStringInfo(annotation->getOperand(1), text) ||
+                !text.starts_with("CONTRACT")) {
+                continue;
+            }
+
+            const auto contract = getContractData(text.str());
+            if (!contract) continue;
+
+            for (const auto &tag : contract->Tags) {
+                functionsByTag[tag.tag].insert(function->getName().str());
+            }
+            if (contract->Pre) collectUntilTargets(*contract->Pre, {}, functions, tags);
+            if (contract->Post) collectUntilTargets(*contract->Post, {}, functions, tags);
+        }
+
+        // Resolve tag references after reading all contracts, regardless of annotation order.
+        for (const std::string &tag : tags) {
+            auto found = functionsByTag.find(tag);
+            if (found != functionsByTag.end()) {
+                functions.insert(found->second.begin(), found->second.end());
+            }
+        }
+        return functions;
+    }
+
+    void writeWhitelist(StringRef path, const std::set<std::string> &functions) {
+        std::error_code error;
+        raw_fd_ostream output(path, error, sys::fs::OF_Text);
+        if (error) {
+            reportFatalUsageError("RemoveCallbacks: cannot write whitelist " +
+                                  Twine(path) + ": " + error.message());
+        }
+        for (const std::string &name : functions) output << name << '\n';
+    }
 
     std::set<std::string> readWhitelist(StringRef path) {
         auto buffer = MemoryBuffer::getFile(path, /*IsText=*/true);
@@ -272,18 +362,24 @@ namespace {
             }
 
             const bool functionMode = mode == "function";
-            if (functionMode && (randomMode || RemoveIds.getNumOccurrences() > 0) &&
-                Whitelist.empty()) {
-                reportFatalUsageError("RemoveCallbacks: function removal requires -whitelist");
+            const bool overrideWhitelist = Whitelist.getNumOccurrences() > 0;
+            const bool exportWhitelist = WhitelistOut.getNumOccurrences() > 0;
+            if (!functionMode &&
+                (overrideWhitelist || exportWhitelist || WhitelistMessage.getNumOccurrences() > 0)) {
+                reportFatalUsageError("RemoveCallbacks: whitelist options require -callbacks=function");
+            }
+            if ((overrideWhitelist && Whitelist.empty()) || (exportWhitelist && WhitelistOut.empty())) {
+                reportFatalUsageError("RemoveCallbacks: whitelist options require a file path");
             }
 
-            std::set<std::string> protectedFunctions;            if (Whitelist.getNumOccurrences() > 0) {
-                if (!functionMode || Whitelist.empty()) {
-                    reportFatalUsageError(
-                        "RemoveCallbacks: -whitelist requires -callbacks=function and a file path");
-                }
-                protectedFunctions = readWhitelist(Whitelist.getValue());
+            std::set<std::string> protectedFunctions;
+            if (functionMode) {
+                protectedFunctions = overrideWhitelist
+                    ? readWhitelist(Whitelist.getValue())
+                    : buildWhitelist(M);
+                if (exportWhitelist) writeWhitelist(WhitelistOut.getValue(), protectedFunctions);
             }
+
             std::vector<CallBase *> callbacks;
             for (Function &F : M) {
                 for (BasicBlock &BB : F) {
