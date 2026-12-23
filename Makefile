@@ -160,6 +160,7 @@ build: check sources
 		-e 's/--target install -j$$/--target install -j$(BUILD_JOBS)/' \
 		$(EXTERNAL_DIR)/$(COVER_REPO)/Dockerfile \
 		> docker/CoVer.Dockerfile
+			@printf '\nRUN apt-get update && apt-get install -y --no-install-recommends ninja-build && rm -rf /var/lib/apt/lists/*\n' >> docker/CoVer.Dockerfile
 	@set -o pipefail; \
 	docker buildx build --load --progress=plain \
 		-t cover-lab \
@@ -173,7 +174,7 @@ pass: check
 		-v "$(CURDIR):/workspace" \
 		-w /workspace \
 		cover-lab:latest \
-		bash -lc 'cmake -S pass -B pass/build -DLLVM_DIR="$$(llvm-config --cmakedir)" && cmake --build pass/build'
+		bash -lc 'cmake -G Ninja -S pass -B pass/build -DLLVM_DIR="$$(llvm-config --cmakedir)" && cmake --build pass/build'
 
 errors:
 	@test -f $(BUILD_LOG) || { echo "No build log found."; exit 1; }
