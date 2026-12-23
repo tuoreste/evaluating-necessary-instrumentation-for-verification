@@ -4,7 +4,7 @@ COLL/Correct-mpi_allgather-mpi_allgather-001.c,2,OK,OK,True,clean,False,,,,0
 COLL/Correct-mpi_bcast-001.c,2,OK,OK,True,clean,False,,,,0
 COLL/Correct-mpi_cart_create-001.c,2,OK,OK,True,clean,False,,,,0
 COLL/Correct-mpi_cart_create-mpi_cart_get-001.c,2,OK,OK,True,clean,False,,,,0
-COLL/LocalConcurrency-mpi_iallreduce-001.c,2,LocalConcurrency,OK,False,miss,True,40,,,0 //=> limitation, why?
+COLL/LocalConcurrency-mpi_iallreduce-001.c,2,LocalConcurrency,OK,False,miss,True,40,,,0
 P2P/CallOrdering-mpi_send-mpi_recv-001.c,2,OK,OK,True,clean,False,,,,0
 P2P/Correct-mpi_recv-001.c,2,OK,OK,True,clean,False,,,,0
 P2P/Correct-mpi_send-001.c,2,OK,OK,True,clean,False,,,,0
