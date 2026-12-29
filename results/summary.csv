@@ -1,5 +1,9 @@
-test,violation_with_full,mem_callbacks_total,mem_callbacks_needed,needed_source_lines,needed_all_flagged_by_static
-irecv-read-before-wait.buggy,True,7,1,18,True
-irecv-read-before-wait.correct,False,7,,,
-isend-write-before-wait.buggy,True,8,1,16,True
-isend-write-before-wait.correct,False,8,,,
+test,errors_marked,errors_found_full,mem_callbacks_total,mem_needed,mem_flagged_static,false_positives,false_negatives,found_filtered,func_callbacks_removable,func_needed
+helper.buggy,2,2,9,2,0,0,2,0,,
+irecv-read-before-wait.buggy,1,1,7,1,1,0,0,1,7,1
+isend-write-before-wait.buggy,1,1,8,1,1,0,0,1,7,1
+loop.buggy,2,2,10,2,2,0,0,2,,
+lulesh-buggy,2,2,3123,2,3,2,1,1,,
+one-buffer.buggy,3,1,11,1,2,1,0,1,7,1
+three-buffers.buggy,3,3,13,3,4,1,0,3,9,3
+waitall-test.buggy,3,3,15,3,4,1,0,3,,

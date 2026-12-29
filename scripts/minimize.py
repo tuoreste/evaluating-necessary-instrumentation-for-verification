@@ -18,12 +18,12 @@ Usage (inside `make shell`, from the repo root):
     python3 scripts/minimize.py results/<test-name>/full.ll [--ranks 2]
 
 A test whose full instrumentation reports no violation (e.g. a .correct
-version) is only recorded in summary.csv with violation_with_full=False.
+version) is only recorded in minimize_summary.csv with violation_with_full=False.
 
 Writes:
     results/<test-name>/minimal.ll    IR with only the needed memory callbacks
     results/<test-name>/minimize.log  one line per callback: needed or not
-    results/summary.csv               one row per test (appended / updated)
+    results/minimize_summary.csv    one row per test (appended / updated)
 """
 import argparse
 import csv
@@ -72,7 +72,7 @@ def cleanup(workdir):
 
 
 def update_summary(path, row):
-    """Write/replace this test's row in results/summary.csv."""
+    """Write/replace this test's row in results/minimize_summary.csv."""
     rows = []
     if os.path.exists(path):
         with open(path, newline="") as f:
@@ -96,7 +96,7 @@ def main():
     dbg = source_lines(lines)
     candidates = [i for i, l in enumerate(lines) if MEM_CB.match(l)]
 
-    summary = os.path.join(os.path.dirname(workdir), "summary.csv")
+    summary = os.path.join(os.path.dirname(workdir), "minimize_summary.csv")
     print(f"{test}: {len(candidates)} memory callbacks")
     if not detects(lines, set(), workdir, args.ranks):
         cleanup(workdir)

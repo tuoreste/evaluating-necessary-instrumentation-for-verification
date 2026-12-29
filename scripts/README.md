@@ -18,7 +18,7 @@ python3 scripts/minimize.py results/<test>/full.ll [--ranks 2]
 
 For each `PPDCV_MemRCallback` / `PPDCV_MemWCallback` line, the script deletes it, rebuilds with `cover/link_ir.sh` and runs the program with `mpiexec`. If "Contract violation detected" is still printed (stdout or stderr), the callback stays removed; otherwise it is put back.
 
-Writes `results/<test>/minimal.ll`, `results/<test>/minimize.log` and a row in `results/summary.csv` (see `results/README.md`). A test that reports no violation even with full instrumentation (a `.correct` version) only gets a row with `violation_with_full=False`.
+Writes `results/<test>/minimal.ll`, `results/<test>/minimize.log` and a row in `results/minimize_summary.csv` (see `results/README.md`). A test that reports no violation even with full instrumentation (a `.correct` version) only gets a row with `violation_with_full=False`.
 
 ## driver.py
 

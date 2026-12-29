@@ -27,10 +27,10 @@ BUILD_JOBS ?= 1
 
 LULESH_RANKS ?= 8
 LULESH_SIZE ?= 5
+LULESH_INSTRUMENTATION ?= full
 
 help:
-	@printf '%s\n' \
-	'Available commands:' \
+	@printf '%s\n' \	'Available commands:' \
 	'	make help		Show commands' \
 	'	make check		Check host requirements' \
 	'	make start		Start project setup' \
@@ -115,11 +115,10 @@ lulesh-cover: lulesh-ir
 	opt --load-pass-plugin="$(COVER_PREFIX)/lib/DSA.so" \
 		--load-pass-plugin="$(COVER_PREFIX)/lib/CoVerPlugin.so" \
 		-passes='function(sroa),instrumentIntrinsics,contractVerifierPreCall,contractVerifierPostCall,contractVerifierRelease,contractVerifierParam,contractVerifierAlloc,contractPostProcess,instrumentContracts' \
-		-cover-instrument-type=full -S "$(LULESH_BUILD_DIR)/lulesh-linked.bc" \
+		-cover-instrument-type="$(LULESH_INSTRUMENTATION)" -S "$(LULESH_BUILD_DIR)/lulesh-linked.bc" \
 		-o "$(LULESH_BUILD_DIR)/full.ll" >"$(LULESH_BUILD_DIR)/static.log" 2>&1
 	COVER_PREFIX="$(COVER_PREFIX)" scripts/cover/link_ir.sh --linker mpicxx \
 		"$(LULESH_BUILD_DIR)/full.ll" "$(LULESH_BUILD_DIR)/lulesh-cover"
-
 lulesh-baseline: lulesh-cover
 	PYTHONPATH=scripts/cover python3 -B -c \
 		'import sys; from pathlib import Path; from cover_ir import count_callbacks; print(count_callbacks(Path(sys.argv[1])))' \
