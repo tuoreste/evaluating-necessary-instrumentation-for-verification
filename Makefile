@@ -30,11 +30,11 @@ LULESH_SIZE ?= 5
 LULESH_INSTRUMENTATION ?= full
 
 help:
-	@printf '%s\n' \	'Available commands:' \
+	@printf '%s\n' \
+	'Available commands:' \
 	'	make help		Show commands' \
 	'	make check		Check host requirements' \
-	'	make start		Start project setup' \
-	'	make pass		Build the LLVM pass' \
+	'	make start		Start project setup' \	'	make pass		Build the LLVM pass' \
 	'	make sources	Clone missing external repositories'
 
 check:
